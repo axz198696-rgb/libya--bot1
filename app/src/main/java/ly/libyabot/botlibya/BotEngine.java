@@ -1,19 +1,27 @@
 package ly.libyabot.botlibya;
 
-import java.net.InetAddress;
+import java.net.Socket;
+import java.net.InetSocketAddress;
 
 public class BotEngine {
 
-    public static String testHost(String hostname) {
+    public static String testConnection(String hostname, int port) {
         try {
-            InetAddress address = InetAddress.getByName(hostname);
+            Socket socket = new Socket();
 
-            return "تم الوصول إلى DNS بنجاح\n"
-                    + "Server: " + hostname + "\n"
-                    + "IP: " + address.getHostAddress();
+            socket.connect(
+                new InetSocketAddress(hostname, port),
+                5000
+            );
+
+            socket.close();
+
+            return "نجح اتصال TCP\n"
+                    + "Server: " + hostname
+                    + "\nPort: " + port;
 
         } catch (Exception e) {
-            return "فشل اختبار الخادم: " + e.getMessage();
+            return "فشل اتصال TCP\n" + e.getMessage();
         }
     }
 }
