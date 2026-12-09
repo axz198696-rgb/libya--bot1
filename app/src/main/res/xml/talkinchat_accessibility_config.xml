@@ -1,7 +1,77 @@
 
-<accessibility-service
-    xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
-    android:accessibilityFeedbackType="feedbackGeneric"
-    android:notificationTimeout="300"
-    android:canRetrieveWindowContent="true" />
+package ly.libyabot.botlibya;
+
+import android.accessibilityservice.AccessibilityService;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.util.Log;
+
+public class TalkinchatAccessibilityService
+        extends AccessibilityService {
+
+    private static final String TAG = "BOT-LIBYA";
+    private static final String TALKINCHAT = "net.chatp";
+
+    @Override
+    public void onAccessibilityEvent(AccessibilityEvent event) {
+
+        if (event == null || event.getPackageName() == null) {
+            return;
+        }
+
+        String packageName = event.getPackageName().toString();
+
+        if (!TALKINCHAT.equals(packageName)) {
+            return;
+        }
+
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+
+        if (root == null) return;
+
+        StringBuilder screenText = new StringBuilder();
+
+        readScreen(root, screenText);
+
+        String result = screenText.toString();
+
+        getSharedPreferences("botlibya", MODE_PRIVATE)
+                .edit()
+                .putString("talkinchat_screen", result)
+                .apply();
+
+        Log.d(TAG, "Talkinchat event received");
+    }
+
+    private void readScreen(
+            AccessibilityNodeInfo node,
+            StringBuilder output) {
+
+        if (node == null) return;
+
+        CharSequence text = node.getText();
+        CharSequence description = node.getContentDescription();
+
+        if (text != null && text.length() > 0) {
+            output.append(text).append("\n");
+        }
+
+        if (description != null && description.length() > 0) {
+            output.append(description).append("\n");
+        }
+
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+
+            if (child != null) {
+                readScreen(child, output);
+                child.recycle();
+            }
+        }
+    }
+
+    @Override
+    public void onInterrupt() {
+        Log.d(TAG, "Service interrupted");
+    }
+}
