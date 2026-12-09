@@ -33,14 +33,14 @@ public class MainActivity extends Activity {
         layout.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("فحص استجابة خادم Talkinchat");
+        subtitle.setText("اختبار اتصال Talkinchat");
         subtitle.setTextSize(18);
         subtitle.setTextColor(Color.WHITE);
         subtitle.setGravity(Gravity.CENTER);
         layout.addView(subtitle);
 
         connect = new Button(this);
-        connect.setText("فحص الخادم");
+        connect.setText("اختبار TLS - المنفذ 5335");
         layout.addView(connect);
 
         ScrollView scroll = new ScrollView(this);
@@ -55,11 +55,11 @@ public class MainActivity extends Activity {
 
         connect.setOnClickListener(v -> {
             connect.setEnabled(false);
-            result.setText("جارٍ قراءة رد الخادم...");
+            result.setText("جارٍ اختبار اتصال TLS...");
 
             new Thread(() -> {
                 String message =
-                    BotEngine.testHttps("chatp.net");
+                    BotEngine.testTls("chatp.net", 5335);
 
                 runOnUiThread(() -> {
                     result.setText(message);
