@@ -39,7 +39,7 @@ public class MainActivity extends Activity {
         layout.addView(subtitle);
 
         connect = new Button(this);
-        connect.setText("اختبار اتصال chatp.net");
+        connect.setText("اختبار HTTPS - chatp.net");
         layout.addView(connect);
 
         result = new TextView(this);
@@ -51,11 +51,11 @@ public class MainActivity extends Activity {
 
         connect.setOnClickListener(v -> {
             connect.setEnabled(false);
-            result.setText("جارٍ اختبار اتصال الخادم...");
+            result.setText("جارٍ الاتصال بالخادم...");
 
             new Thread(() -> {
                 String message =
-                    BotEngine.testConnection("chatp.net", 443);
+                    BotEngine.testHttps("chatp.net");
 
                 runOnUiThread(() -> {
                     result.setText(message);
