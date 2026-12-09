@@ -1,7 +1,10 @@
+
 package ly.libyabot.botlibya;
 
 import javax.net.ssl.HttpsURLConnection;
 import java.net.URL;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
 
 public class BotEngine {
 
@@ -20,12 +23,36 @@ public class BotEngine {
 
             int code = connection.getResponseCode();
 
-            return "استجاب خادم HTTPS بنجاح\n"
-                    + "Server: " + host + "\n"
-                    + "HTTP: " + code;
+            String contentType =
+                    connection.getContentType();
+
+            BufferedReader reader =
+                    new BufferedReader(
+                        new InputStreamReader(
+                            connection.getInputStream()
+                        )
+                    );
+
+            StringBuilder response = new StringBuilder();
+            String line;
+
+            while ((line = reader.readLine()) != null) {
+                response.append(line).append("\n");
+
+                if (response.length() >= 1500) {
+                    break;
+                }
+            }
+
+            reader.close();
+
+            return "HTTP: " + code
+                    + "\nContent-Type: " + contentType
+                    + "\n\nرد الخادم:\n"
+                    + response.toString();
 
         } catch (Exception e) {
-            return "فشل اختبار HTTPS\n" + e.getMessage();
+            return "خطأ: " + e.getMessage();
 
         } finally {
             if (connection != null) {
