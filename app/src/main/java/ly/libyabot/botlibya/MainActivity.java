@@ -14,8 +14,6 @@ import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
 import javax.net.ssl.SSLParameters;
 import java.net.InetAddress;
-import java.security.cert.Certificate;
-import java.security.cert.X509Certificate;
 
 public class MainActivity extends Activity {
 
@@ -38,8 +36,15 @@ public class MainActivity extends Activity {
         title.setGravity(Gravity.CENTER);
         layout.addView(title);
 
+        TextView subtitle = new TextView(this);
+        subtitle.setText("اختبار استقرار اتصال الخادم");
+        subtitle.setTextColor(Color.WHITE);
+        subtitle.setTextSize(17);
+        subtitle.setGravity(Gravity.CENTER);
+        layout.addView(subtitle);
+
         testButton = new Button(this);
-        testButton.setText("اختبار اتصال الخادم");
+        testButton.setText("بدء اختبار إعادة الاتصال");
         layout.addView(testButton);
 
         ScrollView scroll = new ScrollView(this);
@@ -53,117 +58,112 @@ public class MainActivity extends Activity {
         layout.addView(scroll);
         setContentView(layout);
 
-        testButton.setOnClickListener(v -> testConnection());
+        testButton.setOnClickListener(v -> testConnections());
     }
 
-    private void testConnection() {
+    private void testConnections() {
 
         testButton.setEnabled(false);
-        result.setText("جاري فحص الاتصال...");
+        result.setText("جاري بدء الاختبار...\n");
 
         new Thread(() -> {
 
-            SSLSocket socket = null;
+            int success = 0;
+            int failed = 0;
+            StringBuilder report = new StringBuilder();
 
-            try {
-                InetAddress address =
-                    InetAddress.getByName("chatp.net");
+            for (int i = 1; i <= 5; i++) {
 
-                SSLSocketFactory factory =
-                    (SSLSocketFactory) SSLSocketFactory.getDefault();
-
-                socket = (SSLSocket) factory.createSocket(
-                    address, 5335
-                );
-
-                socket.setSoTimeout(10000);
-
-                SSLParameters parameters =
-                    socket.getSSLParameters();
-
-                parameters.setEndpointIdentificationAlgorithm("HTTPS");
-                socket.setSSLParameters(parameters);
-
-                socket.startHandshake();
-
-                StringBuilder info = new StringBuilder();
-
-                info.append("نجح الاتصال بالخادم\n\n");
-                info.append("الخادم: chatp.net\n");
-                info.append("IP: ")
-                    .append(address.getHostAddress()).append("\n");
-                info.append("المنفذ: 5335\n");
-
-                info.append("TLS: ")
-                    .append(socket.getSession().getProtocol())
-                    .append("\n");
-
-                info.append("Cipher: ")
-                    .append(socket.getSession().getCipherSuite())
-                    .append("\n");
-
-                // فحص ALPN مع معالجة null
-                String alpn = socket.getApplicationProtocol();
-
-                info.append("ALPN: ")
-                    .append(alpn == null || alpn.isEmpty()
-                        ? "غير معلن"
-                        : alpn)
-                    .append("\n");
-
-                // فحص شهادة الخادم
-                Certificate[] certificates =
-                    socket.getSession().getPeerCertificates();
-
-                if (certificates.length > 0 &&
-                    certificates[0] instanceof X509Certificate) {
-
-                    X509Certificate cert =
-                        (X509Certificate) certificates[0];
-
-                    info.append("\nالشهادة:\n");
-
-                    info.append("الاسم: ")
-                        .append(cert.getSubjectX500Principal())
-                        .append("\n");
-
-                    info.append("الجهة المصدرة: ")
-                        .append(cert.getIssuerX500Principal())
-                        .append("\n");
-
-                    info.append("صالحة من: ")
-                        .append(cert.getNotBefore())
-                        .append("\n");
-
-                    info.append("صالحة إلى: ")
-                        .append(cert.getNotAfter())
-                        .append("\n");
-                }
-
-                runOnUiThread(() ->
-                    result.setText(info.toString())
-                );
-
-            } catch (Exception e) {
-
-                runOnUiThread(() ->
-                    result.setText(
-                        "فشل الاتصال:\n" + e.toString()
-                    )
-                );
-
-            } finally {
+                SSLSocket socket = null;
+                long start = System.currentTimeMillis();
 
                 try {
-                    if (socket != null) {
-                        socket.close();
-                    }
-                } catch (Exception ignored) {}
+                    InetAddress address =
+                        InetAddress.getByName("chatp.net");
+
+                    SSLSocketFactory factory =
+                        (SSLSocketFactory) SSLSocketFactory.getDefault();
+
+                    socket = (SSLSocket) factory.createSocket(
+                        address, 5335
+                    );
+
+                    socket.setSoTimeout(10000);
+
+                    SSLParameters parameters =
+                        socket.getSSLParameters();
+
+                    parameters.setEndpointIdentificationAlgorithm("HTTPS");
+                    socket.setSSLParameters(parameters);
+
+                    socket.startHandshake();
+
+                    long duration =
+                        System.currentTimeMillis() - start;
+
+                    success++;
+
+                    report.append("المحاولة ")
+                        .append(i)
+                        .append(": نجحت\n");
+
+                    report.append("الوقت: ")
+                        .append(duration)
+                        .append(" ms\n");
+
+                    report.append("TLS: ")
+                        .append(socket.getSession().getProtocol())
+                        .append("\n");
+
+                    report.append("Cipher: ")
+                        .append(socket.getSession().getCipherSuite())
+                        .append("\n\n");
+
+                } catch (Exception e) {
+
+                    failed++;
+
+                    report.append("المحاولة ")
+                        .append(i)
+                        .append(": فشلت\n");
+
+                    report.append("السبب: ")
+                        .append(e.toString())
+                        .append("\n\n");
+
+                } finally {
+
+                    try {
+                        if (socket != null) {
+                            socket.close();
+                        }
+                    } catch (Exception ignored) {}
+                }
+
+                final String currentReport = report.toString();
 
                 runOnUiThread(() ->
-                    testButton.setEnabled(true)
+                    result.setText(currentReport)
                 );
+
+                try {
+                    Thread.sleep(1000);
+                } catch (InterruptedException ignored) {}
             }
+
+            report.append("==========\n");
+            report.append("النتيجة النهائية\n");
+            report.append("الاتصالات الناجحة: ")
+                .append(success).append("\n");
+            report.append("الاتصالات الفاشلة: ")
+                .append(failed).append("\n");
+
+            final String finalReport = report.toString();
+
+            runOnUiThread(() -> {
+                result.setText(finalReport);
+                testButton.setEnabled(true);
+            });
 
         }).start();
     }
