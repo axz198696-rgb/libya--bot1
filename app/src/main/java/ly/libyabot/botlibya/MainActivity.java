@@ -8,6 +8,7 @@ import android.view.Gravity;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Button;
+import android.widget.ScrollView;
 
 public class MainActivity extends Activity {
 
@@ -32,26 +33,29 @@ public class MainActivity extends Activity {
         layout.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("لوحة إدارة البوتات والغرف");
+        subtitle.setText("فحص استجابة خادم Talkinchat");
         subtitle.setTextSize(18);
         subtitle.setTextColor(Color.WHITE);
         subtitle.setGravity(Gravity.CENTER);
         layout.addView(subtitle);
 
         connect = new Button(this);
-        connect.setText("اختبار HTTPS - chatp.net");
+        connect.setText("فحص الخادم");
         layout.addView(connect);
+
+        ScrollView scroll = new ScrollView(this);
 
         result = new TextView(this);
         result.setTextColor(Color.WHITE);
-        result.setTextSize(16);
-        result.setGravity(Gravity.CENTER);
+        result.setTextSize(14);
         result.setPadding(10, 25, 10, 10);
-        layout.addView(result);
+
+        scroll.addView(result);
+        layout.addView(scroll);
 
         connect.setOnClickListener(v -> {
             connect.setEnabled(false);
-            result.setText("جارٍ الاتصال بالخادم...");
+            result.setText("جارٍ قراءة رد الخادم...");
 
             new Thread(() -> {
                 String message =
