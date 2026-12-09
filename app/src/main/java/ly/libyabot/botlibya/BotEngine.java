@@ -1,62 +1,62 @@
 
 package ly.libyabot.botlibya;
 
-import javax.net.ssl.HttpsURLConnection;
-import java.net.URL;
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
+import javax.net.ssl.SSLSocket;
+import javax.net.ssl.SSLSocketFactory;
+import javax.net.ssl.SSLParameters;
+import javax.net.ssl.SSLSession;
+import java.net.InetSocketAddress;
 
 public class BotEngine {
 
-    public static String testHttps(String host) {
-        HttpsURLConnection connection = null;
+    public static String testTls(String hostname, int port) {
+
+        SSLSocket socket = null;
 
         try {
-            URL url = new URL("https://" + host);
+            SSLSocketFactory factory =
+                    (SSLSocketFactory)
+                    SSLSocketFactory.getDefault();
 
-            connection = (HttpsURLConnection)
-                    url.openConnection();
+            socket = (SSLSocket) factory.createSocket();
 
-            connection.setConnectTimeout(10000);
-            connection.setReadTimeout(10000);
-            connection.setRequestMethod("GET");
+            socket.connect(
+                    new InetSocketAddress(hostname, port),
+                    10000
+            );
 
-            int code = connection.getResponseCode();
+            socket.setSoTimeout(10000);
 
-            String contentType =
-                    connection.getContentType();
+            SSLParameters parameters =
+                    socket.getSSLParameters();
 
-            BufferedReader reader =
-                    new BufferedReader(
-                        new InputStreamReader(
-                            connection.getInputStream()
-                        )
-                    );
+            parameters.setEndpointIdentificationAlgorithm("HTTPS");
 
-            StringBuilder response = new StringBuilder();
-            String line;
+            socket.setSSLParameters(parameters);
 
-            while ((line = reader.readLine()) != null) {
-                response.append(line).append("\n");
+            socket.startHandshake();
 
-                if (response.length() >= 1500) {
-                    break;
-                }
-            }
+            SSLSession session = socket.getSession();
 
-            reader.close();
-
-            return "HTTP: " + code
-                    + "\nContent-Type: " + contentType
-                    + "\n\nرد الخادم:\n"
-                    + response.toString();
+            return "نجح اتصال TLS\n"
+                    + "Server: " + hostname
+                    + "\nPort: " + port
+                    + "\nProtocol: " + session.getProtocol()
+                    + "\nCipher: " + session.getCipherSuite();
 
         } catch (Exception e) {
-            return "خطأ: " + e.getMessage();
+
+            return "فشل اتصال TLS\n"
+                    + e.getClass().getSimpleName()
+                    + "\n" + e.getMessage();
 
         } finally {
-            if (connection != null) {
-                connection.disconnect();
+
+            if (socket != null) {
+                try {
+                    socket.close();
+                } catch (Exception ignored) {
+                }
             }
         }
     }
