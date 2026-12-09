@@ -1,27 +1,36 @@
 package ly.libyabot.botlibya;
 
-import java.net.Socket;
-import java.net.InetSocketAddress;
+import javax.net.ssl.HttpsURLConnection;
+import java.net.URL;
 
 public class BotEngine {
 
-    public static String testConnection(String hostname, int port) {
+    public static String testHttps(String host) {
+        HttpsURLConnection connection = null;
+
         try {
-            Socket socket = new Socket();
+            URL url = new URL("https://" + host);
 
-            socket.connect(
-                new InetSocketAddress(hostname, port),
-                5000
-            );
+            connection = (HttpsURLConnection)
+                    url.openConnection();
 
-            socket.close();
+            connection.setConnectTimeout(10000);
+            connection.setReadTimeout(10000);
+            connection.setRequestMethod("GET");
 
-            return "نجح اتصال TCP\n"
-                    + "Server: " + hostname
-                    + "\nPort: " + port;
+            int code = connection.getResponseCode();
+
+            return "استجاب خادم HTTPS بنجاح\n"
+                    + "Server: " + host + "\n"
+                    + "HTTP: " + code;
 
         } catch (Exception e) {
-            return "فشل اتصال TCP\n" + e.getMessage();
+            return "فشل اختبار HTTPS\n" + e.getMessage();
+
+        } finally {
+            if (connection != null) {
+                connection.disconnect();
+            }
         }
     }
 }
