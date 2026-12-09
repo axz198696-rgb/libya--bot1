@@ -1,3 +1,4 @@
+
 package ly.libyabot.botlibya;
 
 import android.app.Activity;
@@ -7,11 +8,11 @@ import android.view.Gravity;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Button;
-import android.widget.Toast;
 
 public class MainActivity extends Activity {
 
-    TextView result;
+    private TextView result;
+    private Button connect;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -37,22 +38,24 @@ public class MainActivity extends Activity {
         subtitle.setGravity(Gravity.CENTER);
         layout.addView(subtitle);
 
-        Button connect = new Button(this);
-        connect.setText("اختبار الخادم chatp.net");
+        connect = new Button(this);
+        connect.setText("اختبار اتصال chatp.net");
         layout.addView(connect);
 
         result = new TextView(this);
         result.setTextColor(Color.WHITE);
         result.setTextSize(16);
         result.setGravity(Gravity.CENTER);
+        result.setPadding(10, 25, 10, 10);
         layout.addView(result);
 
         connect.setOnClickListener(v -> {
             connect.setEnabled(false);
-            result.setText("جارٍ اختبار الخادم...");
+            result.setText("جارٍ اختبار اتصال الخادم...");
 
             new Thread(() -> {
-                String message = BotEngine.testHost("chatp.net");
+                String message =
+                    BotEngine.testConnection("chatp.net", 443);
 
                 runOnUiThread(() -> {
                     result.setText(message);
