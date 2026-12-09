@@ -4,7 +4,6 @@ package ly.libyabot.botlibya;
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
 import javax.net.ssl.SSLParameters;
-import java.io.InputStream;
 import java.net.InetSocketAddress;
 
 public class BotEngine {
@@ -35,39 +34,31 @@ public class BotEngine {
 
             socket.startHandshake();
 
-            InputStream input = socket.getInputStream();
+            String protocol =
+                    socket.getSession().getProtocol();
 
-            byte[] data = new byte[128];
+            String cipher =
+                    socket.getSession().getCipherSuite();
 
-            int count = input.read(data);
-
-            if (count == -1) {
-                return "نجح TLS\nالخادم أغلق الاتصال دون إرسال بيانات.";
-            }
-
-            if (count == 0) {
-                return "نجح TLS\nلم تصل بيانات.";
-            }
-
-            StringBuilder hex = new StringBuilder();
-
-            for (int i = 0; i < count; i++) {
-                hex.append(String.format("%02X ", data[i] & 0xFF));
-            }
-
-            return "نجح TLS\n"
-                    + "الخادم أرسل بيانات تلقائية.\n"
-                    + "عدد البايتات: " + count
-                    + "\nالبيانات HEX:\n" + hex;
-
-        } catch (java.net.SocketTimeoutException e) {
-            return "نجح TLS\nلم يرسل الخادم بيانات تلقائية خلال 5 ثوانٍ.";
+            return "نجح الاتصال الآمن\n\n"
+                    + "الخادم: " + hostname + "\n"
+                    + "المنفذ: " + port + "\n"
+                    + "TLS: " + protocol + "\n"
+                    + "Cipher: " + cipher + "\n\n"
+                    + "حالة الاتصال: ناجح\n"
+                    + "تسجيل الدخول: لم يُختبر\n"
+                    + "دخول الغرف: لم يُنفذ بعد.";
 
         } catch (Exception e) {
-            return "خطأ: " + e.getClass().getSimpleName()
-                    + "\n" + e.getMessage();
+
+            return "فشل الاتصال\n"
+                    + "الخطأ: "
+                    + e.getClass().getSimpleName()
+                    + "\n"
+                    + e.getMessage();
 
         } finally {
+
             if (socket != null) {
                 try {
                     socket.close();
