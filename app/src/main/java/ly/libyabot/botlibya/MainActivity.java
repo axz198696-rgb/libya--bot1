@@ -13,7 +13,10 @@ import android.widget.TextView;
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
 import javax.net.ssl.SSLParameters;
+
 import java.net.InetAddress;
+import java.net.SocketTimeoutException;
+import java.io.InputStream;
 
 public class MainActivity extends Activity {
 
@@ -37,14 +40,14 @@ public class MainActivity extends Activity {
         layout.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("اختبار استقرار الاتصال لمدة 30 ثانية");
+        subtitle.setText("مراقبة استقبال البيانات لمدة 30 ثانية");
         subtitle.setTextColor(Color.WHITE);
-        subtitle.setTextSize(17);
+        subtitle.setTextSize(16);
         subtitle.setGravity(Gravity.CENTER);
         layout.addView(subtitle);
 
         testButton = new Button(this);
-        testButton.setText("بدء اختبار الاتصال");
+        testButton.setText("بدء مراقبة الاستقبال");
         layout.addView(testButton);
 
         ScrollView scroll = new ScrollView(this);
@@ -58,10 +61,10 @@ public class MainActivity extends Activity {
         layout.addView(scroll);
         setContentView(layout);
 
-        testButton.setOnClickListener(v -> testConnection());
+        testButton.setOnClickListener(v -> monitorConnection());
     }
 
-    private void testConnection() {
+    private void monitorConnection() {
 
         testButton.setEnabled(false);
         result.setText("جاري الاتصال بالخادم...\n");
@@ -71,9 +74,11 @@ public class MainActivity extends Activity {
             SSLSocket socket = null;
             StringBuilder report = new StringBuilder();
 
-            try {
-                long start = System.currentTimeMillis();
+            long receivedBytes = 0;
+            boolean serverClosed = false;
+            String error = null;
 
+            try {
                 InetAddress address =
                     InetAddress.getByName("chatp.net");
 
@@ -98,49 +103,83 @@ public class MainActivity extends Activity {
                 report.append("الخادم: chatp.net\n");
                 report.append("IP: ")
                     .append(address.getHostAddress()).append("\n");
+
                 report.append("TLS: ")
-                    .append(socket.getSession().getProtocol()).append("\n");
+                    .append(socket.getSession().getProtocol())
+                    .append("\n");
+
                 report.append("Cipher: ")
-                    .append(socket.getSession().getCipherSuite()).append("\n\n");
+                    .append(socket.getSession().getCipherSuite())
+                    .append("\n\n");
 
-                report.append("بدأ اختبار الثلاثين ثانية...\n");
+                report.append("بدأت مراقبة الاستقبال...\n");
 
-                long connectedAt = System.currentTimeMillis();
+                InputStream input = socket.getInputStream();
+                byte[] buffer = new byte[4096];
 
-                for (int i = 1; i <= 30; i++) {
+                long start = System.currentTimeMillis();
+                long nextReport = start + 5000;
 
-                    Thread.sleep(1000);
+                while (System.currentTimeMillis() - start < 30000) {
 
-                    if (socket.isClosed() || !socket.isConnected()) {
-                        report.append("انتهى الاتصال محلياً.\n");
-                        break;
+                    try {
+                        int count = input.read(buffer);
+
+                        if (count == -1) {
+                            serverClosed = true;
+                            report.append("\nأغلق الخادم الاتصال.\n");
+                            break;
+                        }
+
+                        receivedBytes += count;
+
+                    } catch (SocketTimeoutException timeout) {
+                        // انتهت مهلة القراءة دون وصول بيانات.
                     }
 
-                    long elapsed =
-                        (System.currentTimeMillis() - connectedAt) / 1000;
+                    long now = System.currentTimeMillis();
 
-                    report.append("ثانية ")
-                        .append(elapsed)
-                        .append(": المقبس مفتوح محلياً\n");
+                    if (now >= nextReport) {
 
-                    final String current = report.toString();
+                        long seconds = (now - start) / 1000;
 
-                    runOnUiThread(() -> result.setText(current));
+                        report.append("الثانية ")
+                            .append(seconds)
+                            .append(": المستلم ")
+                            .append(receivedBytes)
+                            .append(" بايت\n");
+
+                        nextReport = now + 5000;
+
+                        final String current = report.toString();
+
+                        runOnUiThread(() ->
+                            result.setText(current)
+                        );
+                    }
                 }
 
-                long total =
-                    System.currentTimeMillis() - start;
+                report.append("\nانتهت المراقبة.\n");
 
-                report.append("\nانتهت مدة الاختبار.\n");
-                report.append("الوقت الإجمالي: ")
-                    .append(total / 1000).append(" ثانية\n");
+                if (serverClosed) {
+                    report.append("حالة الخادم: أغلق الاتصال.\n");
+                } else {
+                    report.append("حالة المقبس: انتهت مدة الاختبار.\n");
+                }
 
-                report.append("ملاحظة: بقاء المقبس مفتوحاً محلياً لا يثبت وحده أن الخادم ما زال متصلاً.\n");
+                report.append("إجمالي البيانات المستقبلة: ")
+                    .append(receivedBytes)
+                    .append(" بايت\n");
+
+                if (receivedBytes == 0 && !serverClosed) {
+                    report.append(
+                        "لم تصل بيانات تطبيق خلال فترة الاختبار.\n"
+                    );
+                }
 
             } catch (Exception e) {
 
-                report.append("\nحدث خطأ:\n");
-                report.append(e.toString());
+                error = e.toString();
 
             } finally {
 
@@ -150,7 +189,11 @@ public class MainActivity extends Activity {
                     }
                 } catch (Exception ignored) {}
 
-                report.append("\nتم إغلاق الاتصال.");
+                report.append("\nتم إغلاق الاتصال من التطبيق.");
+
+                if (error != null) {
+                    report.append("\nالخطأ: ").append(error);
+                }
 
                 final String finalReport = report.toString();
 
