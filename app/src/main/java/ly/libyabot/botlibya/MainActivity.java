@@ -5,131 +5,119 @@ import android.app.Activity;
 import android.os.Bundle;
 import android.graphics.Color;
 import android.view.Gravity;
+import android.view.ViewGroup;
 import android.widget.*;
 import android.text.InputType;
 
 public class MainActivity extends Activity {
 
-    EditText server, port, account, token, room;
-    TextView result;
-    Button connect;
+    private EditText server, port, account, password, room;
+    private TextView status;
 
-    int gold = Color.rgb(224, 180, 65);
+    private final int gold = Color.rgb(224, 180, 65);
+    private final int bg = Color.rgb(8, 9, 12);
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        ScrollView scroll = new ScrollView(this);
+
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(25, 30, 25, 30);
-        layout.setBackgroundColor(Color.rgb(8, 9, 12));
-
-        ScrollView scroll = new ScrollView(this);
-        LinearLayout content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
+        layout.setBackgroundColor(bg);
 
         TextView title = new TextView(this);
         title.setText("BOT-LIBYA");
-        title.setTextSize(32);
+        title.setTextSize(34);
         title.setTextColor(gold);
         title.setGravity(Gravity.CENTER);
-        content.addView(title);
+        layout.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("إعداد اتصال Talkinchat");
+        subtitle.setText("تسجيل الدخول إلى Talkinchat");
         subtitle.setTextSize(18);
         subtitle.setTextColor(Color.WHITE);
         subtitle.setGravity(Gravity.CENTER);
-        content.addView(subtitle);
+        layout.addView(subtitle);
 
-        server = addField(content, "اسم الخادم", "chatp.net");
-        port = addField(content, "منفذ الاتصال", "5335");
-
-        account = addField(content, "اسم الحساب", "");
-        token = addField(content, "رمز الدخول", "");
-        token.setInputType(
+        server = addField(layout, "اسم الخادم", "chatp.net");
+        port = addField(layout, "منفذ الاتصال", "5335");
+        account = addField(layout, "اسم المعرّف", "");
+        
+        password = addField(layout, "كلمة المرور", "");
+        password.setInputType(
             InputType.TYPE_CLASS_TEXT |
             InputType.TYPE_TEXT_VARIATION_PASSWORD
         );
 
-        room = addField(content, "اسم الغرفة", "");
+        room = addField(layout, "اسم الغرفة", "ليبيا");
 
-        TextView warning = new TextView(this);
-        warning.setText(
-            "تنبيه: الاختبار الحالي يفحص TLS فقط. " +
-            "بيانات الحساب والرمز والغرفة لا يتم إرسالها."
+        Button login = new Button(this);
+        login.setText("تسجيل الدخول");
+        layout.addView(login);
+
+        Button join = new Button(this);
+        join.setText("دخول الغرفة");
+        layout.addView(join);
+
+        status = new TextView(this);
+        status.setText("الحالة: غير متصل");
+        status.setTextColor(Color.WHITE);
+        status.setTextSize(16);
+        status.setPadding(10, 25, 10, 25);
+        layout.addView(status);
+
+        TextView note = new TextView(this);
+        note.setText(
+            "نسخة تجريبية: لا يتم إرسال المعرّف أو كلمة المرور. " +
+            "تسجيل الدخول ودخول الغرف يحتاجان بروتوكول مصادقة موثق."
         );
-        warning.setTextColor(Color.YELLOW);
-        warning.setTextSize(13);
-        content.addView(warning);
+        note.setTextColor(Color.YELLOW);
+        note.setTextSize(13);
+        layout.addView(note);
 
-        connect = new Button(this);
-        connect.setText("اختبار الاتصال");
-        content.addView(connect);
-
-        result = new TextView(this);
-        result.setTextColor(Color.WHITE);
-        result.setTextSize(15);
-        result.setPadding(10, 25, 10, 20);
-        result.setText("حالة الاتصال: غير متصل");
-        content.addView(result);
-
-        connect.setOnClickListener(v -> {
-
-            String host = server.getText().toString().trim();
-            String portText = port.getText().toString().trim();
-
-            if (host.isEmpty() || portText.isEmpty()) {
-                result.setText("أدخل اسم الخادم والمنفذ");
+        login.setOnClickListener(v -> {
+            if (account.getText().toString().trim().isEmpty()
+                    || password.getText().length() == 0) {
+                status.setText("أدخل اسم المعرّف وكلمة المرور");
                 return;
             }
 
-            int portNumber;
-
-            try {
-                portNumber = Integer.parseInt(portText);
-
-                if (portNumber < 1 || portNumber > 65535) {
-                    result.setText("المنفذ غير صالح");
-                    return;
-                }
-
-            } catch (Exception e) {
-                result.setText("المنفذ يجب أن يكون رقماً");
-                return;
-            }
-
-            connect.setEnabled(false);
-            result.setText("جارٍ اختبار الاتصال...");
-
-            new Thread(() -> {
-
-                String response =
-                    BotEngine.testTls(host, portNumber);
-
-                runOnUiThread(() -> {
-                    result.setText(response);
-                    connect.setEnabled(true);
-                });
-
-            }).start();
+            status.setText(
+                "تم استلام البيانات محلياً.\n" +
+                "لم يتم إرسالها إلى الخادم."
+            );
         });
 
-        scroll.addView(content);
-        layout.addView(scroll);
-        setContentView(layout);
+        join.setOnClickListener(v -> {
+            if (room.getText().toString().trim().isEmpty()) {
+                status.setText("أدخل اسم الغرفة");
+                return;
+            }
+
+            status.setText(
+                "الغرفة المطلوبة: " +
+                room.getText().toString().trim() +
+                "\nلم يتم الاتصال بالغرفة بعد."
+            );
+        });
+
+        scroll.addView(layout);
+        setContentView(scroll);
     }
 
     private EditText addField(
-        LinearLayout parent,
-        String label,
-        String value
-    ) {
+            LinearLayout parent,
+            String label,
+            String value) {
+
         TextView text = new TextView(this);
         text.setText(label);
         text.setTextColor(gold);
         text.setTextSize(15);
+        text.setPadding(0, 14, 0, 2);
         parent.addView(text);
 
         EditText field = new EditText(this);
@@ -138,7 +126,13 @@ public class MainActivity extends Activity {
         field.setTextColor(Color.WHITE);
         field.setHintTextColor(Color.GRAY);
         field.setHint(label);
-        parent.addView(field);
+
+        parent.addView(field,
+            new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        );
 
         return field;
     }
