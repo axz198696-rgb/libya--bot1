@@ -43,6 +43,7 @@ public class MainActivity extends Activity {
         layout.addView(testButton);
 
         ScrollView scroll = new ScrollView(this);
+
         result = new TextView(this);
         result.setTextColor(Color.WHITE);
         result.setTextSize(15);
@@ -56,14 +57,17 @@ public class MainActivity extends Activity {
     }
 
     private void testConnection() {
+
         testButton.setEnabled(false);
         result.setText("جاري فحص الاتصال...");
 
         new Thread(() -> {
+
             SSLSocket socket = null;
 
             try {
-                InetAddress address = InetAddress.getByName("chatp.net");
+                InetAddress address =
+                    InetAddress.getByName("chatp.net");
 
                 SSLSocketFactory factory =
                     (SSLSocketFactory) SSLSocketFactory.getDefault();
@@ -74,7 +78,9 @@ public class MainActivity extends Activity {
 
                 socket.setSoTimeout(10000);
 
-                SSLParameters parameters = socket.getSSLParameters();
+                SSLParameters parameters =
+                    socket.getSSLParameters();
+
                 parameters.setEndpointIdentificationAlgorithm("HTTPS");
                 socket.setSSLParameters(parameters);
 
@@ -84,19 +90,28 @@ public class MainActivity extends Activity {
 
                 info.append("نجح الاتصال بالخادم\n\n");
                 info.append("الخادم: chatp.net\n");
-                info.append("IP: ").append(address.getHostAddress()).append("\n");
+                info.append("IP: ")
+                    .append(address.getHostAddress()).append("\n");
                 info.append("المنفذ: 5335\n");
-                info.append("TLS: ").append(socket.getSession().getProtocol()).append("\n");
-                info.append("Cipher: ").append(socket.getSession().getCipherSuite()).append("\n");
 
-                String[] protocols = socket.getApplicationProtocol().isEmpty()
-                    ? new String[0]
-                    : new String[]{socket.getApplicationProtocol()};
-
-                info.append("ALPN: ")
-                    .append(protocols.length == 0 ? "غير معلن" : protocols[0])
+                info.append("TLS: ")
+                    .append(socket.getSession().getProtocol())
                     .append("\n");
 
+                info.append("Cipher: ")
+                    .append(socket.getSession().getCipherSuite())
+                    .append("\n");
+
+                // فحص ALPN مع معالجة null
+                String alpn = socket.getApplicationProtocol();
+
+                info.append("ALPN: ")
+                    .append(alpn == null || alpn.isEmpty()
+                        ? "غير معلن"
+                        : alpn)
+                    .append("\n");
+
+                // فحص شهادة الخادم
                 Certificate[] certificates =
                     socket.getSession().getPeerCertificates();
 
@@ -107,34 +122,49 @@ public class MainActivity extends Activity {
                         (X509Certificate) certificates[0];
 
                     info.append("\nالشهادة:\n");
+
                     info.append("الاسم: ")
                         .append(cert.getSubjectX500Principal())
                         .append("\n");
+
                     info.append("الجهة المصدرة: ")
                         .append(cert.getIssuerX500Principal())
                         .append("\n");
+
                     info.append("صالحة من: ")
                         .append(cert.getNotBefore())
                         .append("\n");
+
                     info.append("صالحة إلى: ")
                         .append(cert.getNotAfter())
                         .append("\n");
                 }
 
-                runOnUiThread(() -> result.setText(info.toString()));
+                runOnUiThread(() ->
+                    result.setText(info.toString())
+                );
 
             } catch (Exception e) {
+
                 runOnUiThread(() ->
-                    result.setText("فشل الاتصال:\n" + e.getMessage())
+                    result.setText(
+                        "فشل الاتصال:\n" + e.toString()
+                    )
                 );
 
             } finally {
+
                 try {
-                    if (socket != null) socket.close();
+                    if (socket != null) {
+                        socket.close();
+                    }
                 } catch (Exception ignored) {}
 
-                runOnUiThread(() -> testButton.setEnabled(true));
+                runOnUiThread(() ->
+                    testButton.setEnabled(true)
+                );
             }
+
         }).start();
     }
 }
