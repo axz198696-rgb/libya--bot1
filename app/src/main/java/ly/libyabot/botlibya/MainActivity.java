@@ -8,25 +8,27 @@ import android.view.Gravity;
 import android.view.ViewGroup;
 import android.widget.*;
 import android.text.InputType;
+import javax.net.ssl.SSLSocket;
+import javax.net.ssl.SSLSocketFactory;
+import java.net.InetSocketAddress;
 
 public class MainActivity extends Activity {
 
     private EditText server, port, account, password, room;
     private TextView status;
+    private Button test;
 
     private final int gold = Color.rgb(224, 180, 65);
-    private final int bg = Color.rgb(8, 9, 12);
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
         ScrollView scroll = new ScrollView(this);
-
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(25, 30, 25, 30);
-        layout.setBackgroundColor(bg);
+        layout.setBackgroundColor(Color.rgb(8, 9, 12));
 
         TextView title = new TextView(this);
         title.setText("BOT-LIBYA");
@@ -36,7 +38,7 @@ public class MainActivity extends Activity {
         layout.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("تسجيل الدخول إلى Talkinchat");
+        subtitle.setText("اتصال Talkinchat");
         subtitle.setTextSize(18);
         subtitle.setTextColor(Color.WHITE);
         subtitle.setGravity(Gravity.CENTER);
@@ -45,7 +47,7 @@ public class MainActivity extends Activity {
         server = addField(layout, "اسم الخادم", "chatp.net");
         port = addField(layout, "منفذ الاتصال", "5335");
         account = addField(layout, "اسم المعرّف", "");
-        
+
         password = addField(layout, "كلمة المرور", "");
         password.setInputType(
             InputType.TYPE_CLASS_TEXT |
@@ -53,6 +55,10 @@ public class MainActivity extends Activity {
         );
 
         room = addField(layout, "اسم الغرفة", "ليبيا");
+
+        test = new Button(this);
+        test.setText("اختبار اتصال الخادم");
+        layout.addView(test);
 
         Button login = new Button(this);
         login.setText("تسجيل الدخول");
@@ -71,36 +77,26 @@ public class MainActivity extends Activity {
 
         TextView note = new TextView(this);
         note.setText(
-            "نسخة تجريبية: لا يتم إرسال المعرّف أو كلمة المرور. " +
-            "تسجيل الدخول ودخول الغرف يحتاجان بروتوكول مصادقة موثق."
+            "اختبار الاتصال يفحص TLS فقط. " +
+            "لا يتم إرسال بيانات الحساب أو كلمة المرور."
         );
         note.setTextColor(Color.YELLOW);
         note.setTextSize(13);
         layout.addView(note);
 
-        login.setOnClickListener(v -> {
-            if (account.getText().toString().trim().isEmpty()
-                    || password.getText().length() == 0) {
-                status.setText("أدخل اسم المعرّف وكلمة المرور");
-                return;
-            }
+        test.setOnClickListener(v -> testConnection());
 
+        login.setOnClickListener(v -> {
             status.setText(
-                "تم استلام البيانات محلياً.\n" +
-                "لم يتم إرسالها إلى الخادم."
+                "لم يتم تسجيل الدخول بعد. " +
+                "نحتاج بروتوكول المصادقة الرسمي."
             );
         });
 
         join.setOnClickListener(v -> {
-            if (room.getText().toString().trim().isEmpty()) {
-                status.setText("أدخل اسم الغرفة");
-                return;
-            }
-
             status.setText(
-                "الغرفة المطلوبة: " +
-                room.getText().toString().trim() +
-                "\nلم يتم الاتصال بالغرفة بعد."
+                "لم يتم دخول الغرفة بعد. " +
+                "نحتاج بروتوكول Talkinchat."
             );
         });
 
@@ -108,11 +104,80 @@ public class MainActivity extends Activity {
         setContentView(scroll);
     }
 
-    private EditText addField(
-            LinearLayout parent,
-            String label,
-            String value) {
+    private void testConnection() {
+        String host = server.getText().toString().trim();
+        String portValue = port.getText().toString().trim();
 
+        final int portNumber;
+
+        try {
+            portNumber = Integer.parseInt(portValue);
+            if (host.isEmpty() || portNumber < 1 ||
+                    portNumber > 65535) {
+                status.setText("تحقق من الخادم والمنفذ");
+                return;
+            }
+        } catch (Exception e) {
+            status.setText("المنفذ غير صالح");
+            return;
+        }
+
+        test.setEnabled(false);
+        status.setText("جارٍ الاتصال بالخادم...");
+
+        new Thread(() -> {
+            SSLSocket socket = null;
+            String message;
+
+            try {
+                SSLSocketFactory factory =
+                    (SSLSocketFactory)
+                    SSLSocketFactory.getDefault();
+
+                socket = (SSLSocket) factory.createSocket();
+
+                socket.connect(
+                    new InetSocketAddress(host, portNumber),
+                    10000
+                );
+
+                socket.setSoTimeout(5000);
+                socket.startHandshake();
+
+                message = "نجح اتصال TLS!\n"
+                    + "الخادم: " + host
+                    + "\nالمنفذ: " + portNumber
+                    + "\nالإصدار: "
+                    + socket.getSession().getProtocol()
+                    + "\nلم يتم إرسال بيانات الحساب.";
+
+            } catch (Exception e) {
+                message = "فشل الاتصال:\n"
+                    + e.getClass().getSimpleName()
+                    + "\n" + e.getMessage();
+
+            } finally {
+                if (socket != null) {
+                    try {
+                        socket.close();
+                    } catch (Exception ignored) {}
+                }
+            }
+
+            final String result = message;
+
+            runOnUiThread(() -> {
+                status.setText(result);
+                test.setEnabled(true);
+            });
+        }).start();
+    }
+
+    private EditText addField(
+        LinearLayout parent,
+        String label,
+        String value
+    ) {
         TextView text = new TextView(this);
         text.setText(label);
         text.setTextColor(gold);
