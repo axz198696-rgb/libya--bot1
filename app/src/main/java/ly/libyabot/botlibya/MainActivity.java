@@ -4,438 +4,240 @@ package ly.libyabot.botlibya;
 import android.app.Activity;
 import android.os.Bundle;
 import android.graphics.Color;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
-import android.content.res.ColorStateList;
-
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.StrictMode;
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
-import javax.net.ssl.SSLParameters;
-
-import java.net.InetAddress;
-import java.net.SocketTimeoutException;
-import java.io.InputStream;
+import java.net.InetSocketAddress;
 
 public class MainActivity extends Activity {
 
-    private final int GOLD = Color.rgb(235, 190, 55);
-    private final int BLACK = Color.rgb(10, 10, 10);
-    private final int GREEN = Color.rgb(0, 220, 50);
+    private LinearLayout box;
+    private TextView status;
+    private TextView log;
+    private static final String TALKINCHAT_PACKAGE = "net.chatp";
 
-    private TextView result;
-    private Button testButton;
-
-    private LinearLayout layout;
+    private int gold = Color.rgb(218, 170, 55);
+    private int black = Color.rgb(10, 10, 10);
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        StrictMode.setThreadPolicy(
+            new StrictMode.ThreadPolicy.Builder()
+                .permitAll().build()
+        );
+
         ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(BLACK);
+        scroll.setBackgroundColor(black);
 
-        layout = new LinearLayout(this);
-        layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setPadding(18, 25, 18, 25);
+        box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(22, 28, 22, 25);
 
-        scroll.addView(layout);
+        scroll.addView(box);
         setContentView(scroll);
 
-        createHeader();
-        createStatus();
-        createRoomSection();
-        createWelcomeSection();
-        createLogSection();
-        createConnectionSection();
-        createFooter();
-    }
+        TextView title = new TextView(this);
+        title.setText("BOT-LIBYA");
+        title.setTextColor(gold);
+        title.setTextSize(32);
+        title.setTypeface(null, Typeface.BOLD);
+        title.setGravity(Gravity.CENTER);
+        box.addView(title);
 
-    private GradientDrawable panelBackground() {
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Color.rgb(18, 18, 18));
-        bg.setCornerRadius(22);
-        bg.setStroke(2, GOLD);
-        return bg;
-    }
+        TextView subtitle = new TextView(this);
+        subtitle.setText("مدير بوت Talkinchat");
+        subtitle.setTextColor(Color.WHITE);
+        subtitle.setTextSize(16);
+        subtitle.setGravity(Gravity.CENTER);
+        box.addView(subtitle);
 
-    private TextView makeText(String value, int size, int color) {
-        TextView t = new TextView(this);
-        t.setText(value);
-        t.setTextSize(size);
-        t.setTextColor(color);
-        t.setGravity(Gravity.CENTER);
-        t.setTypeface(null, Typeface.BOLD);
-        return t;
-    }
+        addSpace();
 
-    private Button makeButton(String value) {
-        Button b = new Button(this);
-        b.setText(value);
-        b.setTextColor(Color.BLACK);
-        b.setTextSize(15);
-        b.setAllCaps(false);
-        b.setBackgroundTintList(ColorStateList.valueOf(GOLD));
-        return b;
-    }
-
-    private void addPanel(View view) {
-        LinearLayout.LayoutParams p =
-            new LinearLayout.LayoutParams(
-                -1, -2
-            );
-        p.setMargins(0, 12, 0, 12);
-        view.setBackground(panelBackground());
-        view.setPadding(14, 15, 14, 15);
-        layout.addView(view, p);
-    }
-
-    private void createHeader() {
-        TextView title = makeText("👑 BOT-LIBYA", 32, GOLD);
-        layout.addView(title);
-
-        TextView sub = makeText(
-            "Talkinchat Bot Manager",
-            16,
-            Color.WHITE
-        );
-        layout.addView(sub);
-
-        TextView line = makeText(
-            "━━━━━━━━━━━━━━━━━━━━",
-            18,
-            GOLD
-        );
-        layout.addView(line);
-    }
-
-    private void createStatus() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-
-        box.addView(makeText("حالة البوت", 21, Color.WHITE));
-
-        TextView status = makeText(
-            "● جاهز للاختبار",
-            22,
-            GREEN
-        );
+        status = new TextView(this);
+        status.setText("● جاهز");
+        status.setTextColor(Color.GREEN);
+        status.setTextSize(17);
+        status.setGravity(Gravity.CENTER);
         box.addView(status);
 
-        box.addView(makeText(
-            "الخادم: chatp.net",
-            15,
-            Color.WHITE
-        ));
+        addSpace();
 
-        box.addView(makeText(
-            "المنفذ: 5335",
-            15,
-            Color.WHITE
-        ));
-
-        addPanel(box);
-    }
-
-    private void createRoomSection() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-
-        box.addView(makeText(
-            "إدارة الغرف",
-            21,
-            GOLD
-        ));
+        TextView roomTitle = makeText("اختر الغرفة");
+        box.addView(roomTitle);
 
         Spinner rooms = new Spinner(this);
-
-        String[] roomNames = {
-            "اختر الغرفة",
-            "ليبيا"
-        };
-
+        String[] roomNames = {"ليبيا"};
         ArrayAdapter<String> adapter =
-            new ArrayAdapter<>(
-                this,
-                android.R.layout.simple_spinner_item,
-                roomNames
-            );
-
-        adapter.setDropDownViewResource(
-            android.R.layout.simple_spinner_dropdown_item
-        );
-
+            new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_dropdown_item,
+                roomNames);
         rooms.setAdapter(adapter);
         box.addView(rooms);
 
-        Button enter = makeButton(
-            "دخول الغرفة - قيد التطوير"
-        );
+        addSpace();
 
-        enter.setEnabled(false);
-        box.addView(enter);
+        Button open = makeButton("فتح Talkinchat الرسمي");
+        box.addView(open);
 
-        TextView note = makeText(
-            "سيتم تفعيل الدخول بعد استكمال واختبار آلية تسجيل الدخول.",
-            13,
-            Color.LTGRAY
-        );
+        open.setOnClickListener(v -> openTalkinchat());
 
-        box.addView(note);
+        Button tls = makeButton("اختبار اتصال الخادم");
+        box.addView(tls);
 
-        addPanel(box);
-    }
+        tls.setOnClickListener(v -> testTLS());
 
-    private void createWelcomeSection() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
+        addSpace();
 
-        box.addView(makeText(
-            "رسالة الترحيب",
-            21,
-            GOLD
-        ));
+        TextView welcomeTitle = makeText("رسالة الترحيب");
+        box.addView(welcomeTitle);
 
-        EditText message = new EditText(this);
-        message.setText("أهلاً وسهلاً بك في غرفة ليبيا 🌹");
-        message.setTextColor(Color.WHITE);
-        message.setTextSize(17);
-        message.setGravity(Gravity.CENTER);
-        message.setSingleLine(false);
-
-        GradientDrawable inputBg = new GradientDrawable();
-        inputBg.setColor(Color.rgb(30, 30, 30));
-        inputBg.setCornerRadius(12);
-        inputBg.setStroke(1, GOLD);
-        message.setBackground(inputBg);
-
-        box.addView(message);
-
-        CheckBox welcome = new CheckBox(this);
-        welcome.setText("الترحيب عند دخول عضو جديد");
+        EditText welcome = new EditText(this);
+        welcome.setText("أهلاً وسهلاً بك في غرفة ليبيا 🌹");
         welcome.setTextColor(Color.WHITE);
-        welcome.setButtonTintList(
-            ColorStateList.valueOf(GOLD)
-        );
-        welcome.setChecked(true);
-
+        welcome.setHintTextColor(Color.GRAY);
+        welcome.setHint("اكتب رسالة الترحيب");
+        welcome.setBackgroundColor(Color.rgb(30, 30, 30));
         box.addView(welcome);
 
-        CheckBox repeat = new CheckBox(this);
-        repeat.setText("منع تكرار الترحيب");
-        repeat.setTextColor(Color.WHITE);
-        repeat.setButtonTintList(
-            ColorStateList.valueOf(GOLD)
-        );
-        repeat.setChecked(true);
+        addSpace();
 
-        box.addView(repeat);
+        CheckBox auto = new CheckBox(this);
+        auto.setText("تفعيل الترحيب التلقائي (قيد التطوير)");
+        auto.setTextColor(Color.WHITE);
+        auto.setButtonTintList(
+            android.content.res.ColorStateList.valueOf(gold));
+        auto.setEnabled(false);
+        box.addView(auto);
 
-        addPanel(box);
+        addSpace();
+
+        TextView logTitle = makeText("سجل النشاط");
+        box.addView(logTitle);
+
+        log = new TextView(this);
+        log.setTextColor(gold);
+        log.setTextSize(14);
+        log.setText("التطبيق جاهز.\n");
+        box.addView(log);
     }
 
-    private void createLogSection() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
+    private void openTalkinchat() {
+        PackageManager pm = getPackageManager();
 
-        box.addView(makeText(
-            "سجل النشاط",
-            21,
-            GOLD
-        ));
+        Intent intent =
+            pm.getLaunchIntentForPackage(TALKINCHAT_PACKAGE);
 
-        result = new TextView(this);
-        result.setText(
-            "BOT-LIBYA جاهز.\n" +
-            "لم يتم تسجيل دخول إلى أي غرفة بعد."
-        );
-        result.setTextColor(Color.WHITE);
-        result.setTextSize(14);
-        result.setPadding(10, 15, 10, 15);
-        result.setGravity(Gravity.RIGHT);
-
-        box.addView(result);
-
-        addPanel(box);
+        if (intent != null) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+            status.setText("● تم طلب فتح Talkinchat");
+            addLog("تم فتح تطبيق Talkinchat الرسمي.");
+        } else {
+            status.setText("● التطبيق غير موجود");
+            addLog("لم يتم العثور على Talkinchat.");
+            Toast.makeText(this,
+                "تأكد أن Talkinchat مثبت",
+                Toast.LENGTH_LONG).show();
+        }
     }
 
-    private void createConnectionSection() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-
-        box.addView(makeText(
-            "اختبار اتصال الخادم",
-            20,
-            GOLD
-        ));
-
-        testButton = makeButton(
-            "اختبار الاتصال الآمن"
-        );
-
-        box.addView(testButton);
-
-        testButton.setOnClickListener(
-            v -> monitorConnection()
-        );
-
-        addPanel(box);
-    }
-
-    private void createFooter() {
-        TextView footer = makeText(
-            "★ BOT-LIBYA ★\nإدارة البوتات وغرف الدردشة",
-            17,
-            GOLD
-        );
-
-        LinearLayout.LayoutParams p =
-            new LinearLayout.LayoutParams(-1, -2);
-
-        p.setMargins(0, 20, 0, 10);
-        layout.addView(footer, p);
-    }
-
-    private void monitorConnection() {
-
-        testButton.setEnabled(false);
-        result.setText("جاري الاتصال بالخادم...");
+    private void testTLS() {
+        status.setText("● جاري اختبار الاتصال...");
+        addLog("بدء اختبار TLS.");
 
         new Thread(() -> {
-
             SSLSocket socket = null;
-            StringBuilder report = new StringBuilder();
-
-            long receivedBytes = 0;
-            boolean serverClosed = false;
-            String error = null;
 
             try {
-                InetAddress address =
-                    InetAddress.getByName("chatp.net");
-
                 SSLSocketFactory factory =
                     (SSLSocketFactory)
                     SSLSocketFactory.getDefault();
 
                 socket = (SSLSocket)
-                    factory.createSocket(address, 5335);
+                    factory.createSocket();
 
-                socket.setSoTimeout(1000);
-
-                SSLParameters parameters =
-                    socket.getSSLParameters();
-
-                parameters.setEndpointIdentificationAlgorithm(
-                    "HTTPS"
+                socket.connect(
+                    new InetSocketAddress("chatp.net", 5335),
+                    10000
                 );
 
-                socket.setSSLParameters(parameters);
+                socket.setSoTimeout(5000);
                 socket.startHandshake();
 
-                report.append("نجح الاتصال الآمن\n");
-                report.append("الخادم: chatp.net\n");
+                String protocol =
+                    socket.getSession().getProtocol();
 
-                report.append("IP: ")
-                    .append(address.getHostAddress())
-                    .append("\n");
-
-                report.append("TLS: ")
-                    .append(socket.getSession().getProtocol())
-                    .append("\n");
-
-                report.append("Cipher: ")
-                    .append(socket.getSession().getCipherSuite())
-                    .append("\n\n");
-
-                report.append(
-                    "بدأت مراقبة الاستقبال لمدة 30 ثانية...\n"
-                );
-
-                InputStream input = socket.getInputStream();
-                byte[] buffer = new byte[4096];
-
-                long start = System.currentTimeMillis();
-                long nextReport = start + 5000;
-
-                while (
-                    System.currentTimeMillis() - start < 30000
-                ) {
-
-                    try {
-                        int count = input.read(buffer);
-
-                        if (count == -1) {
-                            serverClosed = true;
-                            report.append(
-                                "\nأغلق الخادم الاتصال.\n"
-                            );
-                            break;
-                        }
-
-                        receivedBytes += count;
-
-                    } catch (SocketTimeoutException timeout) {
-                        // لا توجد بيانات خلال مهلة القراءة.
-                    }
-
-                    long now = System.currentTimeMillis();
-
-                    if (now >= nextReport) {
-                        long seconds = (now - start) / 1000;
-
-                        report.append("الثانية ")
-                            .append(seconds)
-                            .append(": المستلم ")
-                            .append(receivedBytes)
-                            .append(" بايت\n");
-
-                        nextReport = now + 5000;
-                    }
-                }
-
-                report.append("\nانتهت المراقبة.\n");
-
-                report.append(
-                    "إجمالي البيانات المستقبلة: "
-                ).append(receivedBytes).append(" بايت\n");
-
-                if (receivedBytes == 0 && !serverClosed) {
-                    report.append(
-                        "لم تصل بيانات تطبيق خلال فترة الاختبار.\n"
-                    );
-                }
-
-            } catch (Exception e) {
-                error = e.toString();
-
-            } finally {
-
-                try {
-                    if (socket != null) {
-                        socket.close();
-                    }
-                } catch (Exception ignored) {}
-
-                report.append(
-                    "\nتم إغلاق الاتصال من التطبيق."
-                );
-
-                if (error != null) {
-                    report.append("\nالخطأ: ")
-                        .append(error);
-                }
-
-                final String finalReport = report.toString();
+                String cipher =
+                    socket.getSession().getCipherSuite();
 
                 runOnUiThread(() -> {
-                    result.setText(finalReport);
-                    testButton.setEnabled(true);
+                    status.setText("● اتصال TLS ناجح");
+                    addLog("TLS: " + protocol);
+                    addLog("Cipher: " + cipher);
                 });
-            }
 
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    status.setText("● فشل الاتصال");
+                    addLog("الخطأ: " + e.getMessage());
+                });
+
+            } finally {
+                try {
+                    if (socket != null) socket.close();
+                } catch (Exception ignored) {}
+            }
         }).start();
+    }
+
+    private TextView makeText(String text) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextColor(gold);
+        t.setTextSize(17);
+        t.setPadding(0, 10, 0, 8);
+        return t;
+    }
+
+    private Button makeButton(String text) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setTextColor(Color.BLACK);
+        b.setTextSize(15);
+        b.setAllCaps(false);
+
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(gold);
+        shape.setCornerRadius(18);
+        b.setBackground(shape);
+
+        LinearLayout.LayoutParams p =
+            new LinearLayout.LayoutParams(
+                -1, -2);
+        p.setMargins(0, 8, 0, 8);
+        b.setLayoutParams(p);
+
+        return b;
+    }
+
+    private void addSpace() {
+        View space = new View(this);
+        box.addView(space,
+            new LinearLayout.LayoutParams(1, 18));
+    }
+
+    private void addLog(String message) {
+        if (log != null) {
+            log.append(message + "\n");
+        }
     }
 }
