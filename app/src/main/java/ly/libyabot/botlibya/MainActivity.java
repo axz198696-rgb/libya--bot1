@@ -11,6 +11,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.content.res.ColorStateList;
 import android.content.SharedPreferences;
+import android.util.Base64;
 
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
@@ -22,7 +23,6 @@ import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
-import android.util.Base64;
 
 public class MainActivity extends Activity {
 
@@ -111,9 +111,12 @@ public class MainActivity extends Activity {
         box.addView(websocket);
         websocket.setOnClickListener(v -> testWebSocket());
 
+        Button httpTest = makeButton("اختبار HTTP");
+        box.addView(httpTest);
+        httpTest.setOnClickListener(v -> testHTTP());
+
         Button disconnect = makeButton("إيقاف الاختبار");
         box.addView(disconnect);
-
         disconnect.setOnClickListener(v -> {
             status.setText("● غير متصل");
             status.setTextColor(Color.RED);
@@ -136,9 +139,7 @@ public class MainActivity extends Activity {
         autoWelcome = new CheckBox(this);
         autoWelcome.setText("تشغيل الترحيب التلقائي");
         autoWelcome.setTextColor(Color.WHITE);
-        autoWelcome.setButtonTintList(
-            ColorStateList.valueOf(gold)
-        );
+        autoWelcome.setButtonTintList(ColorStateList.valueOf(gold));
         autoWelcome.setChecked(
             prefs.getBoolean("autoWelcome", false)
         );
@@ -191,10 +192,10 @@ public class MainActivity extends Activity {
 
     private void testTLS() {
 
-        status.setText("● جاري اختبار الخادم...");
+        status.setText("● جاري اختبار TLS...");
         status.setTextColor(gold);
 
-        addLog("بدء اختبار الاتصال بـ chatp.net:5335");
+        addLog("بدء اختبار chatp.net:5335");
 
         new Thread(() -> {
 
@@ -221,19 +222,17 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     status.setText("● اتصال TLS ناجح");
                     status.setTextColor(Color.GREEN);
-
-                    addLog("نجح الاتصال بالخادم.");
                     addLog("TLS: " + protocol);
                     addLog("Cipher: " + cipher);
-                    addLog("هذا الاختبار لا يعني تسجيل الدخول أو دخول الغرفة.");
+                    addLog("هذا لا يعني تسجيل الدخول أو دخول الغرفة.");
                 });
 
             } catch (Exception e) {
 
                 runOnUiThread(() -> {
-                    status.setText("● فشل الاتصال");
+                    status.setText("● فشل TLS");
                     status.setTextColor(Color.RED);
-                    addLog("خطأ الاتصال: " + e.getMessage());
+                    addLog("خطأ TLS: " + e.getMessage());
                 });
 
             } finally {
@@ -251,8 +250,7 @@ public class MainActivity extends Activity {
         status.setText("● جاري اختبار WebSocket...");
         status.setTextColor(gold);
 
-        addLog("بدء اختبار WebSocket على chatp.net:5333");
-        addLog("اختبار قياسي دون بيانات حساب أو رسائل.");
+        addLog("اختبار WebSocket على chatp.net:5333");
 
         new Thread(() -> {
 
@@ -263,18 +261,18 @@ public class MainActivity extends Activity {
                 SSLSocketFactory factory =
                     (SSLSocketFactory) SSLSocketFactory.getDefault();
 
-                socket = (SSLSocket) factory.createSocket(
-                    "chatp.net",
-                    5333
+                socket = (SSLSocket) factory.createSocket();
+
+                socket.connect(
+                    new InetSocketAddress("chatp.net", 5333),
+                    10000
                 );
 
                 socket.setSoTimeout(10000);
 
-                SSLParameters sslParameters =
-                    socket.getSSLParameters();
-
-                sslParameters.setEndpointIdentificationAlgorithm("HTTPS");
-                socket.setSSLParameters(sslParameters);
+                SSLParameters parameters = socket.getSSLParameters();
+                parameters.setEndpointIdentificationAlgorithm("HTTPS");
+                socket.setSSLParameters(parameters);
 
                 socket.startHandshake();
 
@@ -296,7 +294,6 @@ public class MainActivity extends Activity {
                     "\r\n";
 
                 OutputStream output = socket.getOutputStream();
-
                 output.write(request.getBytes(StandardCharsets.UTF_8));
                 output.flush();
 
@@ -310,26 +307,21 @@ public class MainActivity extends Activity {
                 String response = reader.readLine();
 
                 if (response == null) {
-                    throw new Exception("لم تصل استجابة من الخادم.");
+                    throw new Exception("لم تصل استجابة.");
                 }
 
                 final String result = response;
 
                 runOnUiThread(() -> {
-
-                    addLog("استجابة WebSocket: " + result);
+                    addLog("WebSocket: " + result);
 
                     if (result.contains("101")) {
-                        status.setText("● WebSocket: تم قبول الاتصال");
+                        status.setText("● WebSocket مقبول");
                         status.setTextColor(Color.GREEN);
-                        addLog("الخادم قبل طلب Upgrade القياسي.");
                     } else {
-                        status.setText("● استجابة WebSocket غير مقبولة");
+                        status.setText("● WebSocket: استجابة غير مقبولة");
                         status.setTextColor(Color.RED);
-                        addLog("الطلب القياسي لم يُقبل بهذه الصيغة.");
-                        addLog("هذا لا يثبت فشل WebSocket الخاص بالتطبيق الأصلي.");
                     }
-
                 });
 
             } catch (Exception e) {
@@ -350,10 +342,90 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    private void testHTTP() {
+
+        status.setText("● جاري اختبار HTTP...");
+        status.setTextColor(gold);
+
+        addLog("بدء اختبار HTTP على chatp.net:5333");
+
+        new Thread(() -> {
+
+            SSLSocket socket = null;
+
+            try {
+
+                SSLSocketFactory factory =
+                    (SSLSocketFactory) SSLSocketFactory.getDefault();
+
+                socket = (SSLSocket) factory.createSocket();
+
+                socket.connect(
+                    new InetSocketAddress("chatp.net", 5333),
+                    10000
+                );
+
+                socket.setSoTimeout(10000);
+
+                SSLParameters parameters = socket.getSSLParameters();
+                parameters.setEndpointIdentificationAlgorithm("HTTPS");
+                socket.setSSLParameters(parameters);
+
+                socket.startHandshake();
+
+                String request =
+                    "GET / HTTP/1.1\r\n" +
+                    "Host: chatp.net:5333\r\n" +
+                    "Connection: close\r\n" +
+                    "\r\n";
+
+                OutputStream output = socket.getOutputStream();
+                output.write(request.getBytes(StandardCharsets.UTF_8));
+                output.flush();
+
+                BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(
+                        socket.getInputStream(),
+                        StandardCharsets.UTF_8
+                    )
+                );
+
+                String response = reader.readLine();
+
+                if (response == null) {
+                    throw new Exception("لم تصل استجابة HTTP.");
+                }
+
+                final String result = response;
+
+                runOnUiThread(() -> {
+                    addLog("HTTP: " + result);
+                    status.setText("● وصل رد HTTP من الخادم");
+                    status.setTextColor(Color.GREEN);
+                    addLog("هذا اختبار HTTP فقط وليس تسجيل دخول.");
+                });
+
+            } catch (Exception e) {
+
+                runOnUiThread(() -> {
+                    status.setText("● فشل اختبار HTTP");
+                    status.setTextColor(Color.RED);
+                    addLog("خطأ HTTP: " + e.getMessage());
+                });
+
+            } finally {
+
+                try {
+                    if (socket != null) socket.close();
+                } catch (Exception ignored) {}
+            }
+
+        }).start();
+    }
+
     private EditText makeInput(String hint) {
 
         EditText input = new EditText(this);
-
         input.setHint(hint);
         input.setHintTextColor(Color.GRAY);
         input.setTextColor(Color.WHITE);
@@ -385,7 +457,6 @@ public class MainActivity extends Activity {
     private Button makeButton(String text) {
 
         Button b = new Button(this);
-
         b.setText(text);
         b.setTextColor(Color.BLACK);
         b.setTextSize(15);
@@ -394,7 +465,6 @@ public class MainActivity extends Activity {
         GradientDrawable shape = new GradientDrawable();
         shape.setColor(gold);
         shape.setCornerRadius(18);
-
         b.setBackground(shape);
 
         LinearLayout.LayoutParams p =
