@@ -10,12 +10,19 @@ import android.widget.*;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.content.res.ColorStateList;
-import android.content.Context;
 import android.content.SharedPreferences;
 
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
+import javax.net.ssl.SSLParameters;
+
 import java.net.InetSocketAddress;
+import java.io.OutputStream;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
+import android.util.Base64;
 
 public class MainActivity extends Activity {
 
@@ -80,15 +87,12 @@ public class MainActivity extends Activity {
         box.addView(username);
 
         password = makeInput("كلمة مرور البوت");
-        password.setInputType(
-            129
-        );
+        password.setInputType(129);
         password.setText(prefs.getString("password", ""));
         box.addView(password);
 
         Button save = makeButton("حفظ بيانات الحساب");
         box.addView(save);
-
         save.setOnClickListener(v -> saveSettings());
 
         addSpace();
@@ -99,10 +103,13 @@ public class MainActivity extends Activity {
         room.setText(prefs.getString("room", "ليبيا"));
         box.addView(room);
 
-        Button connect = makeButton("اختبار اتصال الخادم");
+        Button connect = makeButton("اختبار اتصال الخادم TLS");
         box.addView(connect);
-
         connect.setOnClickListener(v -> testTLS());
+
+        Button websocket = makeButton("اختبار WebSocket");
+        box.addView(websocket);
+        websocket.setOnClickListener(v -> testWebSocket());
 
         Button disconnect = makeButton("إيقاف الاختبار");
         box.addView(disconnect);
@@ -165,7 +172,6 @@ public class MainActivity extends Activity {
 
         String user = username.getText().toString().trim();
         String pass = password.getText().toString();
-
         String selectedRoom = room.getText().toString().trim();
 
         prefs.edit()
@@ -175,6 +181,7 @@ public class MainActivity extends Activity {
             .apply();
 
         addLog("تم حفظ بيانات الحساب على الهاتف.");
+
         Toast.makeText(
             this,
             "تم الحفظ",
@@ -196,8 +203,7 @@ public class MainActivity extends Activity {
             try {
 
                 SSLSocketFactory factory =
-                    (SSLSocketFactory)
-                    SSLSocketFactory.getDefault();
+                    (SSLSocketFactory) SSLSocketFactory.getDefault();
 
                 socket = (SSLSocket) factory.createSocket();
 
@@ -209,11 +215,8 @@ public class MainActivity extends Activity {
                 socket.setSoTimeout(5000);
                 socket.startHandshake();
 
-                String protocol =
-                    socket.getSession().getProtocol();
-
-                String cipher =
-                    socket.getSession().getCipherSuite();
+                String protocol = socket.getSession().getProtocol();
+                String cipher = socket.getSession().getCipherSuite();
 
                 runOnUiThread(() -> {
                     status.setText("● اتصال TLS ناجح");
@@ -231,6 +234,110 @@ public class MainActivity extends Activity {
                     status.setText("● فشل الاتصال");
                     status.setTextColor(Color.RED);
                     addLog("خطأ الاتصال: " + e.getMessage());
+                });
+
+            } finally {
+
+                try {
+                    if (socket != null) socket.close();
+                } catch (Exception ignored) {}
+            }
+
+        }).start();
+    }
+
+    private void testWebSocket() {
+
+        status.setText("● جاري اختبار WebSocket...");
+        status.setTextColor(gold);
+
+        addLog("بدء اختبار WebSocket على chatp.net:5333");
+        addLog("اختبار قياسي دون بيانات حساب أو رسائل.");
+
+        new Thread(() -> {
+
+            SSLSocket socket = null;
+
+            try {
+
+                SSLSocketFactory factory =
+                    (SSLSocketFactory) SSLSocketFactory.getDefault();
+
+                socket = (SSLSocket) factory.createSocket(
+                    "chatp.net",
+                    5333
+                );
+
+                socket.setSoTimeout(10000);
+
+                SSLParameters sslParameters =
+                    socket.getSSLParameters();
+
+                sslParameters.setEndpointIdentificationAlgorithm("HTTPS");
+                socket.setSSLParameters(sslParameters);
+
+                socket.startHandshake();
+
+                byte[] randomKey = new byte[16];
+                new SecureRandom().nextBytes(randomKey);
+
+                String key = Base64.encodeToString(
+                    randomKey,
+                    Base64.NO_WRAP
+                );
+
+                String request =
+                    "GET /server HTTP/1.1\r\n" +
+                    "Host: chatp.net:5333\r\n" +
+                    "Upgrade: websocket\r\n" +
+                    "Connection: Upgrade\r\n" +
+                    "Sec-WebSocket-Key: " + key + "\r\n" +
+                    "Sec-WebSocket-Version: 13\r\n" +
+                    "\r\n";
+
+                OutputStream output = socket.getOutputStream();
+
+                output.write(request.getBytes(StandardCharsets.UTF_8));
+                output.flush();
+
+                BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(
+                        socket.getInputStream(),
+                        StandardCharsets.UTF_8
+                    )
+                );
+
+                String response = reader.readLine();
+
+                if (response == null) {
+                    throw new Exception("لم تصل استجابة من الخادم.");
+                }
+
+                final String result = response;
+
+                runOnUiThread(() -> {
+
+                    addLog("استجابة WebSocket: " + result);
+
+                    if (result.contains("101")) {
+                        status.setText("● WebSocket: تم قبول الاتصال");
+                        status.setTextColor(Color.GREEN);
+                        addLog("الخادم قبل طلب Upgrade القياسي.");
+                    } else {
+                        status.setText("● استجابة WebSocket غير مقبولة");
+                        status.setTextColor(Color.RED);
+                        addLog("الطلب القياسي لم يُقبل بهذه الصيغة.");
+                        addLog("هذا لا يثبت فشل WebSocket الخاص بالتطبيق الأصلي.");
+                    }
+
+                });
+
+            } catch (Exception e) {
+
+                runOnUiThread(() -> {
+                    status.setText("● تعذر اختبار WebSocket");
+                    status.setTextColor(Color.RED);
+                    addLog("خطأ WebSocket: " + e.getMessage());
                 });
 
             } finally {
