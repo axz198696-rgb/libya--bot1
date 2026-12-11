@@ -129,6 +129,10 @@ public class MainActivity extends Activity {
         box.addView(websocket);
         websocket.setOnClickListener(v -> testWebSocket());
 
+        Button prepareMessage = makeButton("تجهيز رسالة اختبار للغرفة");
+        box.addView(prepareMessage);
+        prepareMessage.setOnClickListener(v -> prepareTestMessage());
+
         Button httpTest = makeButton("اختبار HTTP");
         box.addView(httpTest);
         httpTest.setOnClickListener(v -> testHTTP());
@@ -205,6 +209,18 @@ public class MainActivity extends Activity {
         } catch (IllegalArgumentException ignored) {
         }
         super.onDestroy();
+    }
+
+    private void prepareTestMessage() {
+        String message = "رسالة اختبار من BOT-LIBYA";
+        Intent command = new Intent(
+            TalkinchatAccessibilityService.ACTION_FILL_COMPOSER
+        );
+        command.setPackage(getPackageName());
+        command.putExtra(TalkinchatAccessibilityService.EXTRA_MESSAGE, message);
+        sendBroadcast(command);
+        addLog("أرسلنا طلب تجهيز رسالة إلى خدمة إمكانية الوصول.");
+        Toast.makeText(this, "افتح Talkinchat على الغرفة أولاً", Toast.LENGTH_LONG).show();
     }
 
     private void saveSettings() {
