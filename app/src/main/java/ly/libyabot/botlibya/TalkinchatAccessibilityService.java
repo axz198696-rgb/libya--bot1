@@ -16,15 +16,15 @@ public class TalkinchatAccessibilityService
     public static final String EXTRA_SCREEN_TEXT = "screen_text";
 
     private static final String TAG = "BOT-LIBYA";
+    private static final String TALKINCHAT_PACKAGE = "net.chatp";
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
         if (event == null) return;
 
         CharSequence packageName = event.getPackageName();
-
         if (packageName == null ||
-                !packageName.toString().toLowerCase().contains("talkinchat")) {
+                !TALKINCHAT_PACKAGE.contentEquals(packageName)) {
             return;
         }
 
@@ -33,25 +33,20 @@ public class TalkinchatAccessibilityService
 
         StringBuilder screenText = new StringBuilder();
         readScreen(root, screenText);
+        root.recycle();
 
         String result = screenText.toString().trim();
-
         if (!result.isEmpty()) {
             Intent intent = new Intent(ACTION_SCREEN_TEXT);
             intent.setPackage(getPackageName());
             intent.putExtra(EXTRA_SCREEN_TEXT, result);
             sendBroadcast(intent);
-
-            Log.d(TAG, "تمت قراءة شاشة Talkinchat");
+            Log.d(TAG, "Talkinchat screen text captured for local display");
         }
-
-        root.recycle();
     }
 
-    private void readScreen(
-            AccessibilityNodeInfo node,
-            StringBuilder output) {
-
+    private void readScreen(AccessibilityNodeInfo node,
+                            StringBuilder output) {
         if (node == null) return;
 
         CharSequence text = node.getText();
@@ -60,7 +55,6 @@ public class TalkinchatAccessibilityService
         if (text != null && text.length() > 0) {
             output.append(text).append("\n");
         }
-
         if (description != null && description.length() > 0) {
             output.append(description).append("\n");
         }
