@@ -4,16 +4,21 @@ package ly.libyabot.botlibya;
 import android.accessibilityservice.AccessibilityService;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.content.Intent;
 import android.util.Log;
 
 public class TalkinchatAccessibilityService
         extends AccessibilityService {
 
+    public static final String ACTION_SCREEN_TEXT =
+            "ly.libyabot.botlibya.SCREEN_TEXT";
+
+    public static final String EXTRA_SCREEN_TEXT = "screen_text";
+
     private static final String TAG = "BOT-LIBYA";
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
-
         if (event == null) return;
 
         CharSequence packageName = event.getPackageName();
@@ -24,14 +29,23 @@ public class TalkinchatAccessibilityService
         }
 
         AccessibilityNodeInfo root = getRootInActiveWindow();
-
         if (root == null) return;
 
         StringBuilder screenText = new StringBuilder();
-
         readScreen(root, screenText);
 
-        Log.d(TAG, "Talkinchat screen:\n" + screenText);
+        String result = screenText.toString().trim();
+
+        if (!result.isEmpty()) {
+            Intent intent = new Intent(ACTION_SCREEN_TEXT);
+            intent.setPackage(getPackageName());
+            intent.putExtra(EXTRA_SCREEN_TEXT, result);
+            sendBroadcast(intent);
+
+            Log.d(TAG, "تمت قراءة شاشة Talkinchat");
+        }
+
+        root.recycle();
     }
 
     private void readScreen(
