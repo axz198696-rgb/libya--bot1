@@ -250,7 +250,7 @@ public class MainActivity extends Activity {
         status.setText("● جاري اختبار WebSocket...");
         status.setTextColor(gold);
 
-        addLog("اختبار WebSocket على chatp.net:5333");
+        addLog("اختبار WebSocket قياسي على chatp.net:5333");
 
         new Thread(() -> {
 
@@ -294,7 +294,10 @@ public class MainActivity extends Activity {
                     "\r\n";
 
                 OutputStream output = socket.getOutputStream();
-                output.write(request.getBytes(StandardCharsets.UTF_8));
+
+                output.write(
+                    request.getBytes(StandardCharsets.UTF_8)
+                );
                 output.flush();
 
                 BufferedReader reader = new BufferedReader(
@@ -304,22 +307,39 @@ public class MainActivity extends Activity {
                     )
                 );
 
-                String response = reader.readLine();
+                StringBuilder response = new StringBuilder();
+                String line;
 
-                if (response == null) {
-                    throw new Exception("لم تصل استجابة.");
+                while ((line = reader.readLine()) != null) {
+
+                    if (line.isEmpty()) {
+                        break;
+                    }
+
+                    response.append(line).append("\n");
                 }
 
-                final String result = response;
+                String result = response.toString();
 
                 runOnUiThread(() -> {
-                    addLog("WebSocket: " + result);
 
-                    if (result.contains("101")) {
-                        status.setText("● WebSocket مقبول");
+                    addLog("استجابة WebSocket:");
+
+                    for (String row : result.split("\n")) {
+                        if (!row.isEmpty()) {
+                            addLog(row);
+                        }
+                    }
+
+                    if (result.startsWith("HTTP/1.1 101") ||
+                        result.startsWith("HTTP/1.0 101")) {
+
+                        status.setText("● WebSocket Upgrade مقبول");
                         status.setTextColor(Color.GREEN);
+
                     } else {
-                        status.setText("● WebSocket: استجابة غير مقبولة");
+
+                        status.setText("● لم يُقبل WebSocket Upgrade");
                         status.setTextColor(Color.RED);
                     }
                 });
@@ -380,7 +400,10 @@ public class MainActivity extends Activity {
                     "\r\n";
 
                 OutputStream output = socket.getOutputStream();
-                output.write(request.getBytes(StandardCharsets.UTF_8));
+
+                output.write(
+                    request.getBytes(StandardCharsets.UTF_8)
+                );
                 output.flush();
 
                 BufferedReader reader = new BufferedReader(
