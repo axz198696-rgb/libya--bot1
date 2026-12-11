@@ -10,6 +10,11 @@ import android.widget.*;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.content.res.ColorStateList;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.os.Build;
 import android.content.SharedPreferences;
 import android.util.Base64;
 
@@ -41,6 +46,19 @@ public class MainActivity extends Activity {
     private final int black = Color.rgb(10, 10, 10);
 
     private SharedPreferences prefs;
+
+    private final BroadcastReceiver screenTextReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null) return;
+            String captured = intent.getStringExtra(
+                TalkinchatAccessibilityService.EXTRA_SCREEN_TEXT
+            );
+            if (captured != null && !captured.trim().isEmpty()) {
+                addLog("نص شاشة Talkinchat:\n" + captured);
+            }
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -167,6 +185,26 @@ public class MainActivity extends Activity {
         log.setTextSize(14);
         log.setText("التطبيق جاهز.\n");
         box.addView(log);
+
+        IntentFilter screenTextFilter = new IntentFilter(
+            TalkinchatAccessibilityService.ACTION_SCREEN_TEXT
+        );
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(screenTextReceiver, screenTextFilter,
+                    Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(screenTextReceiver, screenTextFilter);
+        }
+        addLog("مستقبل نص شاشة Talkinchat جاهز.");
+    }
+
+    @Override
+    protected void onDestroy() {
+        try {
+            unregisterReceiver(screenTextReceiver);
+        } catch (IllegalArgumentException ignored) {
+        }
+        super.onDestroy();
     }
 
     private void saveSettings() {
