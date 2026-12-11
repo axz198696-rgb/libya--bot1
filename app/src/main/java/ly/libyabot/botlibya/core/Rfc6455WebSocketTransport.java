@@ -207,7 +207,7 @@ public final class Rfc6455WebSocketTransport implements BotTransport {
             notifyError("لا يوجد اتصال WebSocket نشط");
             return;
         }
-        io.execute(() -> {
+        writer.execute(() -> {
             try {
                 sendFrame(0x1, message.getBytes(StandardCharsets.UTF_8));
             } catch (Exception e) {
@@ -254,7 +254,7 @@ public final class Rfc6455WebSocketTransport implements BotTransport {
     @Override
     public void disconnect() {
         if (closed.get()) return;
-        io.execute(() -> {
+        writer.execute(() -> {
             try {
                 if (connected.get()) sendFrame(0x8, new byte[0]);
             } catch (Exception ignored) {
