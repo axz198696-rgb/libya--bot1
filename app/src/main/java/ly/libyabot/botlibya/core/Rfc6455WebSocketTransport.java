@@ -9,7 +9,6 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
-import java.util.Base64;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -92,7 +91,7 @@ public final class Rfc6455WebSocketTransport implements BotTransport {
     private void performUpgrade(String host, int port, InputStream input) throws Exception {
         byte[] random = new byte[16];
         new SecureRandom().nextBytes(random);
-        String key = Base64.getEncoder().encodeToString(random);
+        String key = encodeBase64(random);
 
         String request = "GET /server HTTP/1.1\r\n"
                 + "Host: " + host + ":" + port + "\r\n"
@@ -110,7 +109,7 @@ public final class Rfc6455WebSocketTransport implements BotTransport {
             throw new IllegalStateException("الخادم لم يقبل ترقية WebSocket: " + lines[0]);
         }
 
-        String expected = Base64.getEncoder().encodeToString(
+        String expected = encodeBase64(
                 MessageDigest.getInstance("SHA-1")
                         .digest((key + GUID).getBytes(StandardCharsets.US_ASCII)));
 
@@ -126,6 +125,22 @@ public final class Rfc6455WebSocketTransport implements BotTransport {
         if (actual == null || !expected.equals(actual)) {
             throw new IllegalStateException("فشل التحقق من Sec-WebSocket-Accept");
         }
+    }
+
+
+    private String encodeBase64(byte[] data) {
+        final char[] alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".toCharArray();
+        StringBuilder encoded = new StringBuilder((data.length + 2) / 3 * 4);
+        for (int i = 0; i < data.length; i += 3) {
+            int a = data[i] & 0xFF;
+            int b = i + 1 < data.length ? data[i + 1] & 0xFF : 0;
+            int d = i + 2 < data.length ? data[i + 2] & 0xFF : 0;
+            encoded.append(alphabet[a >>> 2]);
+            encoded.append(alphabet[((a & 0x03) << 4) | (b >>> 4)]);
+            encoded.append(i + 1 < data.length ? alphabet[((b & 0x0F) << 2) | (d >>> 6)] : '=');
+            encoded.append(i + 2 < data.length ? alphabet[d & 0x3F] : '=');
+        }
+        return encoded.toString();
     }
 
     private String readHttpHeaders(InputStream input) throws Exception {
