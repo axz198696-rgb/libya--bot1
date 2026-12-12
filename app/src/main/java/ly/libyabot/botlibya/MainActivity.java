@@ -46,6 +46,7 @@ public class MainActivity extends Activity {
     private final int black = Color.rgb(10, 10, 10);
 
     private SharedPreferences prefs;
+    private TalkinchatConnection talkinchatConnection;
 
     private final BroadcastReceiver screenTextReceiver = new BroadcastReceiver() {
         @Override
@@ -125,7 +126,7 @@ public class MainActivity extends Activity {
         box.addView(connect);
         connect.setOnClickListener(v -> testTLS());
 
-        Button websocket = makeButton("اختبار WebSocket");
+        Button websocket = makeButton("اتصال WebSocket بالخادم");
         box.addView(websocket);
         websocket.setOnClickListener(v -> testWebSocket());
 
@@ -137,12 +138,16 @@ public class MainActivity extends Activity {
         box.addView(httpTest);
         httpTest.setOnClickListener(v -> testHTTP());
 
-        Button disconnect = makeButton("إيقاف الاختبار");
+        Button disconnect = makeButton("قطع اتصال WebSocket");
         box.addView(disconnect);
         disconnect.setOnClickListener(v -> {
-            status.setText("● غير متصل");
-            status.setTextColor(Color.RED);
-            addLog("تم إيقاف الاختبار.");
+            if (talkinchatConnection != null) {
+                talkinchatConnection.disconnect();
+            } else {
+                status.setText("● غير متصل");
+                status.setTextColor(Color.RED);
+            }
+            addLog("تم طلب قطع اتصال WebSocket.");
         });
 
         addSpace();
@@ -204,6 +209,10 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (talkinchatConnection != null) {
+            talkinchatConnection.shutdown();
+            talkinchatConnection = null;
+        }
         try {
             unregisterReceiver(screenTextReceiver);
         } catch (IllegalArgumentException ignored) {
@@ -300,120 +309,65 @@ public class MainActivity extends Activity {
     }
 
     private void testWebSocket() {
+        if (talkinchatConnection != null &&
+                talkinchatConnection.isConnectingOrConnected()) {
+            addLog("الاتصال جارٍ بالفعل أو متصل.");
+            return;
+        }
 
-        status.setText("● جاري اختبار WebSocket...");
-        status.setTextColor(gold);
-
-        addLog("اختبار WebSocket قياسي على chatp.net:5333");
-
-        new Thread(() -> {
-
-            SSLSocket socket = null;
-
-            try {
-
-                SSLSocketFactory factory =
-                    (SSLSocketFactory) SSLSocketFactory.getDefault();
-
-                socket = (SSLSocket) factory.createSocket();
-
-                socket.connect(
-                    new InetSocketAddress("chatp.net", 5333),
-                    10000
-                );
-
-                socket.setSoTimeout(10000);
-
-                SSLParameters parameters = socket.getSSLParameters();
-                parameters.setEndpointIdentificationAlgorithm("HTTPS");
-                socket.setSSLParameters(parameters);
-
-                socket.startHandshake();
-
-                byte[] randomKey = new byte[16];
-                new SecureRandom().nextBytes(randomKey);
-
-                String key = Base64.encodeToString(
-                    randomKey,
-                    Base64.NO_WRAP
-                );
-
-                String request =
-                    "GET /server HTTP/1.1\r\n" +
-                    "Host: chatp.net:5333\r\n" +
-                    "Upgrade: websocket\r\n" +
-                    "Connection: Upgrade\r\n" +
-                    "Sec-WebSocket-Key: " + key + "\r\n" +
-                    "Sec-WebSocket-Version: 13\r\n" +
-                    "\r\n";
-
-                OutputStream output = socket.getOutputStream();
-
-                output.write(
-                    request.getBytes(StandardCharsets.UTF_8)
-                );
-                output.flush();
-
-                BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(
-                        socket.getInputStream(),
-                        StandardCharsets.UTF_8
-                    )
-                );
-
-                StringBuilder response = new StringBuilder();
-                String line;
-
-                while ((line = reader.readLine()) != null) {
-
-                    if (line.isEmpty()) {
-                        break;
+        talkinchatConnection = new TalkinchatConnection(
+                new TalkinchatConnection.Listener() {
+                    @Override
+                    public void onConnecting() {
+                        runOnUiThread(() -> {
+                            status.setText("● جاري الاتصال عبر WebSocket...");
+                            status.setTextColor(gold);
+                            addLog("بدء اتصال WSS مع chatp.net:5333/server");
+                        });
                     }
 
-                    response.append(line).append("\n");
+                    @Override
+                    public void onConnected(String message) {
+                        runOnUiThread(() -> {
+                            status.setText("● WebSocket متصل");
+                            status.setTextColor(Color.GREEN);
+                            addLog(message);
+                            addLog("نجاح الاتصال لا يعني تسجيل الدخول أو دخول غرفة.");
+                        });
+                    }
+
+                    @Override
+                    public void onTextMessage(String text) {
+                        runOnUiThread(() -> addLog("رسالة نصية: " + text));
+                    }
+
+                    @Override
+                    public void onBinaryMessage(byte[] data) {
+                        runOnUiThread(() ->
+                                addLog("وصلت رسالة Binary بحجم " + data.length + " بايت."));
+                    }
+
+                    @Override
+                    public void onDisconnected(String reason) {
+                        runOnUiThread(() -> {
+                            status.setText("● غير متصل");
+                            status.setTextColor(Color.RED);
+                            addLog(reason);
+                        });
+                    }
+
+                    @Override
+                    public void onError(String message) {
+                        runOnUiThread(() -> {
+                            status.setText("● فشل اتصال WebSocket");
+                            status.setTextColor(Color.RED);
+                            addLog("خطأ الاتصال: " + message);
+                        });
+                    }
                 }
+        );
 
-                String result = response.toString();
-
-                runOnUiThread(() -> {
-
-                    addLog("استجابة WebSocket:");
-
-                    for (String row : result.split("\n")) {
-                        if (!row.isEmpty()) {
-                            addLog(row);
-                        }
-                    }
-
-                    if (result.startsWith("HTTP/1.1 101") ||
-                        result.startsWith("HTTP/1.0 101")) {
-
-                        status.setText("● WebSocket Upgrade مقبول");
-                        status.setTextColor(Color.GREEN);
-
-                    } else {
-
-                        status.setText("● لم يُقبل WebSocket Upgrade");
-                        status.setTextColor(Color.RED);
-                    }
-                });
-
-            } catch (Exception e) {
-
-                runOnUiThread(() -> {
-                    status.setText("● تعذر اختبار WebSocket");
-                    status.setTextColor(Color.RED);
-                    addLog("خطأ WebSocket: " + e.getMessage());
-                });
-
-            } finally {
-
-                try {
-                    if (socket != null) socket.close();
-                } catch (Exception ignored) {}
-            }
-
-        }).start();
+        talkinchatConnection.connect();
     }
 
     private void testHTTP() {
