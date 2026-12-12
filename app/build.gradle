@@ -1,4 +1,3 @@
-
 plugins {
     id 'com.android.application'
 }
@@ -14,4 +13,10 @@ android {
         versionCode 1
         versionName '1.0'
     }
+}
+
+dependencies {
+    // WebSocket transport only. Authentication and Talkinchat protocol
+    // messages are intentionally not implemented in this first stage.
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
 }
