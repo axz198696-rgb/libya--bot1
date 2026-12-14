@@ -228,11 +228,9 @@ public class MainActivity extends Activity {
         stopBot();
         applyWelcome();
 
-        String deviceId = prefs.getString("deviceId", null);
-        if (deviceId == null) {
-            deviceId = java.util.UUID.randomUUID().toString().replace("-", "");
-            prefs.edit().putString("deviceId", deviceId).apply();
-        }
+        String deviceId = android.provider.Settings.Secure.getString(
+                getContentResolver(), android.provider.Settings.Secure.ANDROID_ID);
+        if (deviceId == null) deviceId = "unknown-android-id";
 
         client = new TalkinClient(user, pass, selectedRoom, deviceId, new TalkinClient.Listener() {
             @Override public void onStatus(final String text, final boolean online) {

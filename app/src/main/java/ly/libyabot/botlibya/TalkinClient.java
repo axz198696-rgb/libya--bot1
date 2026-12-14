@@ -13,7 +13,13 @@ final class TalkinClient {
     interface Listener { void onStatus(String text, boolean online); }
 
     private static final String AUTH_URL = "https://chatp.net/api?auth_new";
-    private static final String MODEL = "444$BOT-LIBYA$34";
+    private static final String VERSION = "516";
+    private static final String SDK = String.valueOf(android.os.Build.VERSION.SDK_INT);
+    private static final String MODEL = VERSION + "$" + clean(android.os.Build.MANUFACTURER)
+            + "-" + clean(android.os.Build.MODEL) + "$" + SDK;
+
+    private static String clean(String v) { return v == null ? "null" : v.replace("@", "_"); }
+    private static String orZero(String v) { return v.isEmpty() ? "0" : v; }
 
     private final OkHttpClient http = new OkHttpClient.Builder()
             .pingInterval(30, TimeUnit.SECONDS).build();
@@ -27,7 +33,7 @@ final class TalkinClient {
 
     TalkinClient(String user, String pass, String room, String deviceId, Listener listener) {
         this.user = user;
-        this.pass = pass;
+        this.pass = pass.trim();
         this.room = room;
         this.deviceId = deviceId;
         this.listener = listener;
@@ -54,9 +60,9 @@ final class TalkinClient {
         if (stopped) return;
         listener.onStatus("جاري تسجيل الدخول...", false);
         byte[] body = new Proto().put(1, "login").put(2, user).put(3, pass).put(4, "").put(5, "")
-                .put(6, UUID.randomUUID().toString()).put(7, "34").put(8, "android@")
-                .put(9, "444").put(10, "2").put(11, deviceId).put(12, MODEL)
-                .put(13, "en").put(14, "1").bytes();
+                .put(6, UUID.randomUUID().toString()).put(7, SDK).put(8, "android-test")
+                .put(9, VERSION).put(10, "2").put(11, deviceId).put(12, MODEL)
+                .put(13, java.util.Locale.getDefault().getLanguage()).put(14, "1").bytes();
         Request auth = new Request.Builder().url(AUTH_URL)
                 .post(RequestBody.create(MediaType.get("application/octet-stream"), body)).build();
         try (Response response = http.newCall(auth).execute()) {
@@ -81,19 +87,12 @@ final class TalkinClient {
     }
 
     private void open(Proto auth) {
+        String port = auth.text(8).isEmpty() || "n".equals(auth.text(8)) ? auth.text(7) : "5333";
+        String token = orZero(auth.text(5)) + "@" + deviceId + "@" + MODEL + "@android@"
+                + java.util.Locale.getDefault().getLanguage() + "@" + orZero(auth.text(4)) + "@0@0";
         Request.Builder request = new Request.Builder()
-                .url("https://chatp.net:" + auth.text(7) + "/server");
-        if ("n".equals(auth.text(8))) {
-            request.header("b", b64(auth.text(5) + "@" + deviceId + "@" + MODEL
-                    + "@android@en@" + auth.text(4) + "@"));
-        } else {
-            request.header("action", "login").header("os", "android")
-                    .header("api_ver", "2").header("client_ver", "1")
-                    .header("username", b64(user)).header("password", b64(pass))
-                    .header("captcha_text", "").header("captcha_id", b64(auth.text(5)))
-                    .header("captcha_url", "").header("m", b64(MODEL))
-                    .header("i", b64(deviceId)).header("ver", b64("444")).header("sdk", b64("34"));
-        }
+                .url("https://chatp.net:" + port + "/server")
+                .header("b", b64(token));
         socket = http.newWebSocket(request.build(), new WebSocketListener() {
             @Override public void onOpen(final WebSocket ws, Response response) {
                 run(ws, new Runnable() { @Override public void run() {
