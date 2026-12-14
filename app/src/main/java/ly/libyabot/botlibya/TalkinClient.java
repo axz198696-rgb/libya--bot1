@@ -28,6 +28,7 @@ final class TalkinClient {
     private final Listener listener;
     private WebSocket socket;
     private boolean stopped;
+    private boolean joinSent;
     private int delay = 2;
     private long lastSend;
 
@@ -46,6 +47,7 @@ final class TalkinClient {
     void start() { worker.execute(connectTask); }
 
     void stop() {
+        if (worker.isShutdown()) return; // already ended, e.g. login rejected
         worker.execute(new Runnable() { @Override public void run() {
             stopped = true;
             if (socket != null) {
@@ -96,7 +98,12 @@ final class TalkinClient {
         socket = http.newWebSocket(request.build(), new WebSocketListener() {
             @Override public void onOpen(final WebSocket ws, Response response) {
                 run(ws, new Runnable() { @Override public void run() {
-                    listener.onStatus("متصل، جاري دخول الغرفة...", true); join(); } });
+                    listener.onStatus("متصل، جاري دخول الغرفة...", true);
+                    joinSent = false;
+                    // Fallback if no login-success frame arrives.
+                    worker.schedule(new Runnable() { @Override public void run() {
+                        if (!stopped && ws == socket) join(); } }, 3, TimeUnit.SECONDS);
+                } });
             }
             @Override public void onMessage(WebSocket ws, final ByteString frame) {
                 run(ws, new Runnable() { @Override public void run() { handle(frame.toByteArray()); } });
@@ -127,6 +134,8 @@ final class TalkinClient {
     }
 
     private void join() {
+        if (joinSent) return;
+        joinSent = true;
         socket.send(ByteString.of(new Proto().put(1, "room_join").put(6, room)
                 .put(9, "").put(13, 0L).bytes()));
     }

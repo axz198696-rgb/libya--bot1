@@ -41,7 +41,8 @@ public class MainActivity extends Activity {
     private EditText welcome;
 
     private CheckBox autoWelcome;
-    private TalkinClient client;
+    private static TalkinClient client;
+    private static MainActivity ui;
 
     private final int gold = Color.rgb(218, 170, 55);
     private final int black = Color.rgb(10, 10, 10);
@@ -65,6 +66,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        ui = this;
+        installCrashReport();
 
         prefs = getSharedPreferences("BOT_SETTINGS", MODE_PRIVATE);
 
@@ -232,23 +235,59 @@ public class MainActivity extends Activity {
                 getContentResolver(), android.provider.Settings.Secure.ANDROID_ID);
         if (deviceId == null) deviceId = "unknown-android-id";
 
-        client = new TalkinClient(user, pass, selectedRoom, deviceId, new TalkinClient.Listener() {
-            @Override public void onStatus(final String text, final boolean online) {
-                runOnUiThread(new Runnable() { @Override public void run() {
-                    status.setText("● " + text);
-                    status.setTextColor(online ? Color.GREEN : Color.RED);
-                    addLog(text);
-                }});
-            }
+        ui = this;
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
+        }
+        android.content.Intent service = new android.content.Intent(this, BotService.class);
+        if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(service);
+        else startService(service);
+
+        client = new TalkinClient(user, pass, selectedRoom, deviceId, (text, online) -> {
+            MainActivity a = ui;
+            if (a != null) a.runOnUiThread(() -> a.show(text, online));
         });
         client.start();
     }
+
+    private void show(String text, boolean online) {
+        status.setText("● " + text);
+        status.setTextColor(online ? Color.GREEN : Color.RED);
+        addLog(text);
+    }
+
+    /** Saves a crash trace and shows it on the next launch. */
+    private void installCrashReport() {
+        final android.content.SharedPreferences p = getSharedPreferences("crash", MODE_PRIVATE);
+        String last = p.getString("trace", null);
+        if (last != null) {
+            p.edit().remove("trace").apply();
+            TextView view = new TextView(this);
+            view.setText(last);
+            view.setTextIsSelectable(true);
+            android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+            scroll.addView(view);
+            new android.app.AlertDialog.Builder(this).setTitle("سبب الإغلاق السابق")
+                    .setView(scroll).setPositiveButton("حسناً", null).show();
+        }
+        final Thread.UncaughtExceptionHandler old = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
+            @Override public void uncaughtException(Thread t, Throwable e) {
+                String trace = android.util.Log.getStackTraceString(e);
+                p.edit().putString("trace",
+                        trace.substring(0, Math.min(trace.length(), 3000))).commit();
+                if (old != null) old.uncaughtException(t, e);
+            }
+        });
+    }
+
 
     private void stopBot() {
         if (client != null) {
             client.stop();
             client = null;
         }
+        stopService(new android.content.Intent(this, BotService.class));
     }
 
     private void applyWelcome() {
@@ -258,7 +297,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        stopBot();
+        if (ui == this) ui = null;
         if (talkinchatConnection != null) {
             talkinchatConnection.shutdown();
             talkinchatConnection = null;
