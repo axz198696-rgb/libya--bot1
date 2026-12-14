@@ -3,6 +3,8 @@ package ly.libyabot.botlibya;
 
 import android.app.Activity;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.graphics.Color;
 import android.view.Gravity;
 import android.view.View;
@@ -47,6 +49,42 @@ public class MainActivity extends Activity {
 
     private SharedPreferences prefs;
     private TalkinchatConnection talkinchatConnection;
+    private final Handler reconnectHandler = new Handler(Looper.getMainLooper());
+    private boolean autoReconnectEnabled = false;
+    private int reconnectAttempt = 0;
+    private Runnable reconnectRunnable;
+    private final Runnable resetReconnectAttempts = () -> reconnectAttempt = 0;
+
+    private long nextReconnectDelayMs() {
+        long[] delays = {2000L, 4000L, 8000L, 16000L, 30000L};
+        int index = Math.min(reconnectAttempt, delays.length - 1);
+        reconnectAttempt++;
+        return delays[index];
+    }
+
+    private void cancelReconnect() {
+        if (reconnectRunnable != null) {
+            reconnectHandler.removeCallbacks(reconnectRunnable);
+            reconnectRunnable = null;
+        }
+        reconnectHandler.removeCallbacks(resetReconnectAttempts);
+    }
+
+    private void scheduleReconnect(String reason) {
+        if (!autoReconnectEnabled || isFinishing() || isDestroyed()) return;
+        cancelReconnect();
+        long delay = nextReconnectDelayMs();
+        addLog(reason);
+        addLog("إعادة محاولة WebSocket بعد " + (delay / 1000) + " ث.");
+        reconnectRunnable = () -> {
+            reconnectRunnable = null;
+            if (autoReconnectEnabled && talkinchatConnection != null
+                    && !talkinchatConnection.isConnectingOrConnected()) {
+                talkinchatConnection.connect();
+            }
+        };
+        reconnectHandler.postDelayed(reconnectRunnable, delay);
+    }
 
     private final BroadcastReceiver screenTextReceiver = new BroadcastReceiver() {
         @Override
@@ -141,6 +179,8 @@ public class MainActivity extends Activity {
         Button disconnect = makeButton("قطع اتصال WebSocket");
         box.addView(disconnect);
         disconnect.setOnClickListener(v -> {
+            autoReconnectEnabled = false;
+            cancelReconnect();
             if (talkinchatConnection != null) {
                 talkinchatConnection.disconnect();
             } else {
@@ -209,6 +249,8 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        autoReconnectEnabled = false;
+        cancelReconnect();
         if (talkinchatConnection != null) {
             talkinchatConnection.shutdown();
             talkinchatConnection = null;
@@ -309,6 +351,7 @@ public class MainActivity extends Activity {
     }
 
     private void testWebSocket() {
+        autoReconnectEnabled = true;
         if (talkinchatConnection != null &&
                 talkinchatConnection.isConnectingOrConnected()) {
             addLog("الاتصال جارٍ بالفعل أو متصل.");
@@ -333,6 +376,8 @@ public class MainActivity extends Activity {
                             status.setTextColor(Color.GREEN);
                             addLog(message);
                             addLog("نجاح الاتصال لا يعني تسجيل الدخول أو دخول غرفة.");
+                            reconnectHandler.removeCallbacks(resetReconnectAttempts);
+                            reconnectHandler.postDelayed(resetReconnectAttempts, 30000L);
                         });
                     }
 
@@ -353,6 +398,7 @@ public class MainActivity extends Activity {
                             status.setText("● غير متصل");
                             status.setTextColor(Color.RED);
                             addLog(reason);
+                            scheduleReconnect("انقطع اتصال WebSocket.");
                         });
                     }
 
@@ -362,6 +408,7 @@ public class MainActivity extends Activity {
                             status.setText("● فشل اتصال WebSocket");
                             status.setTextColor(Color.RED);
                             addLog("خطأ الاتصال: " + message);
+                            scheduleReconnect("تعذر اتصال WebSocket.");
                         });
                     }
                 }
