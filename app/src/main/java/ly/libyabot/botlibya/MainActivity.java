@@ -41,6 +41,7 @@ public class MainActivity extends Activity {
     private EditText welcome;
 
     private CheckBox autoWelcome;
+    private TalkinClient client;
 
     private final int gold = Color.rgb(218, 170, 55);
     private final int black = Color.rgb(10, 10, 10);
@@ -170,8 +171,15 @@ public class MainActivity extends Activity {
         autoWelcome.setChecked(
             prefs.getBoolean("autoWelcome", false)
         );
-        autoWelcome.setEnabled(false);
         box.addView(autoWelcome);
+
+        Button startBot = makeButton("تشغيل البوت");
+        box.addView(startBot);
+        startBot.setOnClickListener(v -> startBot());
+
+        Button stopBot = makeButton("إيقاف البوت");
+        box.addView(stopBot);
+        stopBot.setOnClickListener(v -> stopBot());
 
         Button saveWelcome = makeButton("حفظ إعدادات الترحيب");
         box.addView(saveWelcome);
@@ -181,6 +189,7 @@ public class MainActivity extends Activity {
                 .putString("welcome", welcome.getText().toString())
                 .putBoolean("autoWelcome", autoWelcome.isChecked())
                 .apply();
+            applyWelcome();
 
             addLog("تم حفظ إعدادات الترحيب محلياً.");
         });
@@ -207,8 +216,51 @@ public class MainActivity extends Activity {
         addLog("مستقبل نص شاشة Talkinchat جاهز.");
     }
 
+    private void startBot() {
+        saveSettings();
+        String user = username.getText().toString().trim();
+        String pass = password.getText().toString();
+        String selectedRoom = room.getText().toString().trim();
+        if (user.isEmpty() || pass.isEmpty() || selectedRoom.isEmpty()) {
+            addLog("أدخل المعرّف وكلمة المرور واسم الغرفة.");
+            return;
+        }
+        stopBot();
+        applyWelcome();
+
+        String deviceId = prefs.getString("deviceId", null);
+        if (deviceId == null) {
+            deviceId = java.util.UUID.randomUUID().toString().replace("-", "");
+            prefs.edit().putString("deviceId", deviceId).apply();
+        }
+
+        client = new TalkinClient(user, pass, selectedRoom, deviceId, new TalkinClient.Listener() {
+            @Override public void onStatus(final String text, final boolean online) {
+                runOnUiThread(new Runnable() { @Override public void run() {
+                    status.setText("● " + text);
+                    status.setTextColor(online ? Color.GREEN : Color.RED);
+                    addLog(text);
+                }});
+            }
+        });
+        client.start();
+    }
+
+    private void stopBot() {
+        if (client != null) {
+            client.stop();
+            client = null;
+        }
+    }
+
+    private void applyWelcome() {
+        BotEngine.setWelcomeMessage(welcome.getText().toString());
+        BotEngine.setWelcomeEnabled(autoWelcome.isChecked());
+    }
+
     @Override
     protected void onDestroy() {
+        stopBot();
         if (talkinchatConnection != null) {
             talkinchatConnection.shutdown();
             talkinchatConnection = null;
