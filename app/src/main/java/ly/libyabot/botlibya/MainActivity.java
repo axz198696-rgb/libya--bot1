@@ -41,6 +41,8 @@ public class MainActivity extends Activity {
     private EditText password;
     private EditText room;
     private EditText welcome;
+    private EditText privateRecipient;
+    private EditText privateMessage;
 
     private CheckBox autoWelcome;
 
@@ -192,6 +194,29 @@ public class MainActivity extends Activity {
 
         addSpace();
 
+        box.addView(makeText("اختبار واجهة الرسائل الخاصة"));
+
+        privateRecipient = makeInput("معرّف حساب تجريبي تملكه");
+        box.addView(privateRecipient);
+
+        privateMessage = makeInput("نص الرسالة الخاصة التجريبية");
+        privateMessage.setSingleLine(false);
+        privateMessage.setMinLines(2);
+        box.addView(privateMessage);
+
+        Button sendPrivateTest = makeButton("فحص بيانات الرسالة الخاصة");
+        box.addView(sendPrivateTest);
+        sendPrivateTest.setOnClickListener(v -> preparePrivateMessageTest());
+
+        TextView privateNote = makeText(
+            "تنبيه: هذه مرحلة واجهة فقط؛ لا يتم إرسال رسالة إلى Talkinchat حتى نثبت بروتوكول الإرسال."
+        );
+        privateNote.setTextSize(13);
+        privateNote.setTextColor(Color.LTGRAY);
+        box.addView(privateNote);
+
+        addSpace();
+
         box.addView(makeText("إعدادات الترحيب"));
 
         welcome = makeInput("رسالة الترحيب");
@@ -272,6 +297,31 @@ public class MainActivity extends Activity {
         sendBroadcast(command);
         addLog("أرسلنا طلب تجهيز رسالة إلى خدمة إمكانية الوصول.");
         Toast.makeText(this, "افتح Talkinchat على الغرفة أولاً", Toast.LENGTH_LONG).show();
+    }
+
+    private void preparePrivateMessageTest() {
+        String recipient = privateRecipient.getText().toString().trim();
+        String message = privateMessage.getText().toString().trim();
+
+        if (recipient.isEmpty()) {
+            privateRecipient.setError("أدخل معرّف حساب الاختبار");
+            return;
+        }
+
+        if (message.isEmpty()) {
+            privateMessage.setError("اكتب نص الرسالة");
+            return;
+        }
+
+        addLog("تم فحص بيانات الرسالة الخاصة.");
+        addLog("المستلم التجريبي: " + recipient);
+        addLog("طول الرسالة: " + message.length() + " حرفاً.");
+        addLog("لم تُرسل الرسالة: دالة Talkinchat الخاصة لم تُثبت بعد.");
+        Toast.makeText(
+            this,
+            "تم تجهيز البيانات فقط، ولم تُرسل رسالة",
+            Toast.LENGTH_LONG
+        ).show();
     }
 
     private void saveSettings() {
