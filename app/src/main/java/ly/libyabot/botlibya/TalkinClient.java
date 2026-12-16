@@ -22,7 +22,7 @@ final class TalkinClient {
     private static String orZero(String v) { return v.isEmpty() ? "0" : v; }
 
     private final OkHttpClient http = new OkHttpClient.Builder()
-            .pingInterval(60, TimeUnit.SECONDS).build();
+            .pingInterval(15, TimeUnit.SECONDS).build();
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
     private final String user, pass, room, roomPassword, deviceId;
     private final Listener listener;
@@ -117,7 +117,8 @@ final class TalkinClient {
                 run(ws, new Runnable() { @Override public void run() { retry("أغلق الخادم الاتصال " + code + " " + reason); } });
             }
             @Override public void onFailure(WebSocket ws, final Throwable t, Response response) {
-                run(ws, new Runnable() { @Override public void run() { retry(t.getMessage()); } });
+                run(ws, new Runnable() { @Override public void run() {
+                    retry(t.getClass().getSimpleName() + ": " + t.getMessage()); } });
             }
         });
     }
