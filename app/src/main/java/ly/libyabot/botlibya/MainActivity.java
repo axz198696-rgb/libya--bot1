@@ -38,6 +38,7 @@ public class MainActivity extends Activity {
     private EditText username;
     private EditText password;
     private EditText room;
+    private EditText roomPassword;
     private EditText welcome;
 
     private CheckBox autoWelcome;
@@ -125,6 +126,9 @@ public class MainActivity extends Activity {
         room = makeInput("اسم الغرفة");
         room.setText(prefs.getString("room", "ليبيا"));
         box.addView(room);
+        roomPassword = makeInput("كلمة مرور الغرفة (اختياري)");
+        roomPassword.setText(prefs.getString("roomPassword", ""));
+        box.addView(roomPassword);
 
         Button connect = makeButton("اختبار اتصال الخادم TLS");
         box.addView(connect);
@@ -243,7 +247,8 @@ public class MainActivity extends Activity {
         if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(service);
         else startService(service);
 
-        client = new TalkinClient(user, pass, selectedRoom, deviceId, (text, online) -> {
+        client = new TalkinClient(user, pass, selectedRoom,
+                roomPassword.getText().toString().trim(), deviceId, (text, online) -> {
             MainActivity a = ui;
             if (a != null) a.runOnUiThread(() -> a.show(text, online));
         });
@@ -331,6 +336,7 @@ public class MainActivity extends Activity {
             .putString("username", user)
             .putString("password", pass)
             .putString("room", selectedRoom)
+            .putString("roomPassword", roomPassword.getText().toString().trim())
             .apply();
 
         addLog("تم حفظ بيانات الحساب على الهاتف.");

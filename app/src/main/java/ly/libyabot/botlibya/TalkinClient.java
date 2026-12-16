@@ -13,7 +13,7 @@ final class TalkinClient {
     interface Listener { void onStatus(String text, boolean online); }
 
     private static final String AUTH_URL = "https://chatp.net/api?auth_new";
-    private static final String VERSION = "516";
+    private static final String VERSION = "519";
     private static final String SDK = String.valueOf(android.os.Build.VERSION.SDK_INT);
     private static final String MODEL = VERSION + "$" + clean(android.os.Build.MANUFACTURER)
             + "-" + clean(android.os.Build.MODEL) + "$" + SDK;
@@ -24,7 +24,7 @@ final class TalkinClient {
     private final OkHttpClient http = new OkHttpClient.Builder()
             .pingInterval(30, TimeUnit.SECONDS).build();
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
-    private final String user, pass, room, deviceId;
+    private final String user, pass, room, roomPassword, deviceId;
     private final Listener listener;
     private WebSocket socket;
     private boolean stopped;
@@ -32,7 +32,9 @@ final class TalkinClient {
     private int delay = 2;
     private long lastSend;
 
-    TalkinClient(String user, String pass, String room, String deviceId, Listener listener) {
+    TalkinClient(String user, String pass, String room, String roomPassword,
+                 String deviceId, Listener listener) {
+        this.roomPassword = roomPassword == null ? "" : roomPassword;
         this.user = user;
         this.pass = pass.trim();
         this.room = room;
@@ -137,7 +139,7 @@ final class TalkinClient {
         if (joinSent) return;
         joinSent = true;
         socket.send(ByteString.of(new Proto().put(1, "room_join").put(6, room)
-                .put(9, "").put(13, 0L).bytes()));
+                .put(9, roomPassword).put(13, 0L).bytes()));
     }
 
     private void say(String text) {
@@ -146,6 +148,17 @@ final class TalkinClient {
         lastSend = now;
         socket.send(ByteString.of(new Proto().put(1, "room_message").put(2, "text")
                 .put(6, room).put(5, text).bytes()));
+    }
+
+    /** Arabic explanation for room join failures, or null for other events. */
+    private static String roomProblem(String type) {
+        if (type.startsWith("room_needs_password")) return "الغرفة تحتاج كلمة مرور، اكتبها في خانة كلمة مرور الغرفة";
+        if (type.startsWith("room_wrong_password")) return "كلمة مرور الغرفة غير صحيحة";
+        if (type.startsWith("room_needs_captcha")) return "الغرفة تطلب captcha ولا يدعمه البوت";
+        if (type.startsWith("room_unauthorized")) return "غير مصرّح للبوت بدخول هذه الغرفة";
+        if (type.startsWith("room_membership_required")) return "الغرفة للأعضاء فقط";
+        if (type.equals("room_full")) return "الغرفة ممتلئة";
+        return null;
     }
 
     private void handle(byte[] frame) {
@@ -157,7 +170,10 @@ final class TalkinClient {
                 Proto e = Proto.parse(f.raw(10));
                 String type = e.text(1);
                 String from = e.text(2).isEmpty() ? e.text(22) : e.text(2);
-                if (type.equals("you_joined") || type.equals("you_rejoined")) {
+                String problem = roomProblem(type);
+                if (problem != null) {
+                    listener.onStatus(problem, false);
+                } else if (type.equals("you_joined") || type.equals("you_rejoined")) {
                     delay = 2;
                     listener.onStatus("البوت داخل الغرفة: " + room, true);
                 } else if (!from.equalsIgnoreCase(user) && room.equalsIgnoreCase(e.text(13))) {
