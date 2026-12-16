@@ -615,7 +615,8 @@ public class MainActivity extends Activity {
     private void addLog(String message) {
 
         if (log != null) {
-            log.append(message + "\n");
+            log.append(new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
+                    .format(new java.util.Date()) + " " + message + "\n");
         }
     }
 }

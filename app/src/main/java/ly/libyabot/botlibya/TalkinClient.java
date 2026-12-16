@@ -29,6 +29,7 @@ final class TalkinClient {
     private WebSocket socket;
     private boolean stopped;
     private boolean joinSent;
+    private final java.util.Set<Long> seen = new java.util.HashSet<>();
     private int delay = 2;
     private long lastSend;
 
@@ -102,6 +103,7 @@ final class TalkinClient {
                 run(ws, new Runnable() { @Override public void run() {
                     listener.onStatus("متصل، جاري دخول الغرفة...", true);
                     joinSent = false;
+                    seen.clear();
                     // Fallback if no login-success frame arrives.
                     worker.schedule(new Runnable() { @Override public void run() {
                         if (!stopped && ws == socket) join(); } }, 3, TimeUnit.SECONDS);
@@ -164,6 +166,7 @@ final class TalkinClient {
     private void handle(byte[] frame) {
         try {
             Proto f = Proto.parse(frame);
+            if (seen.add(f.number(1))) listener.onStatus("إطار من الخادم رقم " + f.number(1), true);
             if (f.number(1) == 99) {
                 // Server heartbeat: the official app answers with an "ok" frame.
                 socket.send(ByteString.of(new Proto().put(1, "ok").bytes()));
