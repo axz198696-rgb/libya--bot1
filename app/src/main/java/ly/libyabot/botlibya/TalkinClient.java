@@ -22,7 +22,7 @@ final class TalkinClient {
     private static String orZero(String v) { return v.isEmpty() ? "0" : v; }
 
     private final OkHttpClient http = new OkHttpClient.Builder()
-            .pingInterval(30, TimeUnit.SECONDS).build();
+            .pingInterval(60, TimeUnit.SECONDS).build();
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
     private final String user, pass, room, roomPassword, deviceId;
     private final Listener listener;
@@ -110,9 +110,9 @@ final class TalkinClient {
             @Override public void onMessage(WebSocket ws, final ByteString frame) {
                 run(ws, new Runnable() { @Override public void run() { handle(frame.toByteArray()); } });
             }
-            @Override public void onClosing(WebSocket ws, final int code, String reason) {
+            @Override public void onClosing(WebSocket ws, final int code, final String reason) {
                 ws.close(1000, null);
-                run(ws, new Runnable() { @Override public void run() { retry("أغلق الخادم الاتصال " + code); } });
+                run(ws, new Runnable() { @Override public void run() { retry("أغلق الخادم الاتصال " + code + " " + reason); } });
             }
             @Override public void onFailure(WebSocket ws, final Throwable t, Response response) {
                 run(ws, new Runnable() { @Override public void run() { retry(t.getMessage()); } });
@@ -164,6 +164,11 @@ final class TalkinClient {
     private void handle(byte[] frame) {
         try {
             Proto f = Proto.parse(frame);
+            if (f.number(1) == 99) {
+                // Server heartbeat: the official app answers with an "ok" frame.
+                socket.send(ByteString.of(new Proto().put(1, "ok").bytes()));
+                return;
+            }
             if (f.number(1) == 16) {
                 join();
             } else if (f.number(1) == 6 && f.has(10)) {
