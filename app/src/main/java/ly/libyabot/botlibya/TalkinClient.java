@@ -513,11 +513,11 @@ final class TalkinClient {
                 } else if (roomJoined && !from.equalsIgnoreCase(user) && room.equalsIgnoreCase(e.text(13))) {
                     if (type.equals("user_joined") || type.equals("joined")) {
                         if (brain != null) brain.onJoin(from);
-                        long now = System.currentTimeMillis();
+                        long welcomeAt = System.currentTimeMillis();
                         String welcomeKey = from.toLowerCase(java.util.Locale.ROOT);
                         Long previous = recentWelcomes.get(welcomeKey);
-                        if (previous == null || now - previous > 10000) {
-                            recentWelcomes.put(welcomeKey, now);
+                        if (previous == null || welcomeAt - previous > 10000) {
+                            recentWelcomes.put(welcomeKey, welcomeAt);
                             if (recentWelcomes.size() > 256) {
                                 java.util.Iterator<String> it = recentWelcomes.keySet().iterator();
                                 if (it.hasNext()) { it.next(); it.remove(); }
