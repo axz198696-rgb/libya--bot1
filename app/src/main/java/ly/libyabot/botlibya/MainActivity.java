@@ -339,32 +339,37 @@ public class MainActivity extends Activity {
 
     /** Adds a compact dashboard navigation row without changing the existing controls. */
     private void addDashboardNavigation() {
-        addNavigationRow("الحساب والاتصال", accountAnchorTarget(), "الترحيب والحالة", welcomeAnchorTarget());
-        addNavigationRow("النشر النصي", publishAnchorTarget(), "سجل النشاط", logAnchorTarget());
+        addNavigationRow("الحساب والاتصال", 1, "الترحيب والحالة", 2);
+        addNavigationRow("النشر النصي", 3, "سجل النشاط", 4);
     }
 
-    private View accountAnchorTarget() { return accountAnchor; }
-    private View welcomeAnchorTarget() { return welcomeAnchor; }
-    private View publishAnchorTarget() { return publishAnchor; }
-    private View logAnchorTarget() { return logAnchor; }
+    private View sectionAnchor(int section) {
+        switch (section) {
+            case 1: return accountAnchor;
+            case 2: return welcomeAnchor;
+            case 3: return publishAnchor;
+            case 4: return logAnchor;
+            default: return null;
+        }
+    }
 
-    private void addNavigationRow(String firstLabel, View firstTarget,
-                                  String secondLabel, View secondTarget) {
+    private void addNavigationRow(String firstLabel, int firstSection,
+                                  String secondLabel, int secondSection) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, -2);
         rowParams.setMargins(0, 2, 0, 2);
         box.addView(row, rowParams);
-        row.addView(makeNavigationButton(firstLabel, firstTarget),
+        row.addView(makeNavigationButton(firstLabel, firstSection),
                 new LinearLayout.LayoutParams(0, -2, 1f));
         View gap = new View(this);
         row.addView(gap, new LinearLayout.LayoutParams(8, 1));
-        row.addView(makeNavigationButton(secondLabel, secondTarget),
+        row.addView(makeNavigationButton(secondLabel, secondSection),
                 new LinearLayout.LayoutParams(0, -2, 1f));
     }
 
-    private Button makeNavigationButton(String label, View target) {
+    private Button makeNavigationButton(String label, int section) {
         Button button = new Button(this);
         button.setText(label);
         button.setTextColor(gold);
@@ -376,6 +381,7 @@ public class MainActivity extends Activity {
         shape.setStroke(1, gold);
         button.setBackground(shape);
         button.setOnClickListener(v -> {
+            View target = sectionAnchor(section);
             if (target != null && mainScroll != null) {
                 mainScroll.post(() -> mainScroll.smoothScrollTo(0, target.getTop()));
             }
