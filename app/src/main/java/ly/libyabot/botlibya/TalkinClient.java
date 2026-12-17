@@ -179,6 +179,18 @@ final class TalkinClient {
                 .put(6, room).put(5, text).bytes()));
     }
 
+    /** Queues a plain-text post to the room this bot has actually joined. */
+    void publishText(final String text) {
+        if (text == null || text.trim().isEmpty() || worker.isShutdown()) return;
+        worker.execute(new Runnable() { @Override public void run() {
+            if (!stopped && roomJoined && socket != null) {
+                say(text.trim());
+            } else {
+                listener.onStatus("لم يُرسل المنشور: البوت ليس داخل الغرفة حالياً", false);
+            }
+        }});
+    }
+
     /** Arabic explanation for room join failures, or null for other events. */
     private static String roomProblem(String type) {
         if (type.startsWith("room_needs_password")) return "الغرفة تحتاج كلمة مرور، اكتبها في خانة كلمة مرور الغرفة";
