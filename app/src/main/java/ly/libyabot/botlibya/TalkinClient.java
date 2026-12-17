@@ -33,6 +33,7 @@ final class TalkinClient {
     private boolean joinSent;
     private boolean loggedIn;
     private String status = "";
+    private BotBrain brain;
     private final java.util.Set<Long> seen = new java.util.HashSet<>();
     private final java.util.LinkedHashMap<String, Long> recentWelcomes = new java.util.LinkedHashMap<>();
     // Member-specific, one-minute window for the two-message publish command.
@@ -80,6 +81,7 @@ final class TalkinClient {
         if (worker.isShutdown()) return; // already ended, e.g. login rejected
         worker.execute(new Runnable() { @Override public void run() {
             stopped = true;
+            if (brain != null) brain.stopAnnounce();
             if (socket != null) {
                 socket.send(ByteString.of(new Proto().put(1, "room_leave").put(6, room).bytes()));
                 socket.close(1000, "stop");
@@ -165,6 +167,7 @@ final class TalkinClient {
         if (stopped) return;
         socket = null;
         roomJoined = false;
+        if (brain != null) brain.stopAnnounce();
         listener.onStatus("انقطع: " + why + " — إعادة المحاولة بعد " + delay + " ث", false);
         worker.schedule(connectTask, delay, TimeUnit.SECONDS);
         delay = Math.min(delay * 2, 60);
@@ -177,12 +180,43 @@ final class TalkinClient {
                 .put(9, roomPassword).put(13, 0L).bytes()));
     }
 
-    private void say(String text) {
+    /** Sends frames one at a time, 1.5 s apart, and drops them if the queue grows too long. */
+    private void send(final byte[] frame) {
+        if (worker.isShutdown() || socket == null) return;
         long now = System.currentTimeMillis();
-        if (text == null || text.isEmpty() || now - lastSend < 1500) return; // anti-flood
-        lastSend = now;
-        socket.send(ByteString.of(new Proto().put(1, "room_message").put(2, "text")
-                .put(6, room).put(5, text).bytes()));
+        long at = Math.max(now, lastSend + 1500);
+        if (at - now > 20000) return;
+        lastSend = at;
+        final WebSocket ws = socket;
+        worker.schedule(new Runnable() { @Override public void run() {
+            if (!stopped && ws == socket) ws.send(ByteString.of(frame));
+        } }, at - now, TimeUnit.MILLISECONDS);
+    }
+
+    private void say(String text) {
+        if (text == null || text.isEmpty()) return;
+        send(new Proto().put(1, "room_message").put(2, "text").put(6, room).put(5, text).bytes());
+    }
+
+    /** Installs the room features (protection, games, replies). Safe to call again to change settings. */
+    void setBrain(final BotBrain.Config cfg, final BotBrain.Store store) {
+        if (worker.isShutdown()) return;
+        worker.execute(new Runnable() { @Override public void run() {
+            if (brain != null) brain.stopAnnounce();
+            brain = new BotBrain(cfg, store, new BotBrain.Out() {
+                @Override public void room(String text) { say(text); }
+                @Override public void dm(String to, String text) {
+                    send(new Proto().put(1, "chat_message").put(2, "text").put(4, to).put(5, text).bytes());
+                }
+                @Override public void kick(String u) {
+                    send(new Proto().put(1, "room_admin").put(2, "kick").put(4, u).put(6, room).put(11, "none").bytes());
+                }
+                @Override public void ban(String u) {
+                    send(new Proto().put(1, "room_admin").put(2, "change_role").put(4, u).put(6, room).put(11, "outcast").bytes());
+                }
+            }, worker, user);
+            if (roomJoined) brain.startAnnounce();
+        } });
     }
 
     /** Queues a plain-text post to the room this bot has actually joined. */
@@ -281,6 +315,10 @@ final class TalkinClient {
             return;
         }
 
+        // Room features. Admin rights follow the owner/controller list of this bot.
+        String role = access.canManageRoom(from) ? "admin" : "member";
+        if (brain != null && brain.onRoomText(from, role, incoming)) return;
+
         String commandReply = BotEngine.processCommand(incoming);
         if (commandReply != null && !commandReply.isEmpty()) say(commandReply);
     }
@@ -374,6 +412,7 @@ final class TalkinClient {
                 } else if (type.equals("you_joined") || type.equals("you_rejoined")) {
                     delay = 2;
                     roomJoined = true;
+                    if (brain != null) brain.startAnnounce();
                     listener.onStatus("البوت داخل الغرفة: " + room, true);
                 } else if (roomJoined && !from.equalsIgnoreCase(user) && room.equalsIgnoreCase(e.text(13))) {
                     if (type.equals("user_joined") || type.equals("joined")) {
@@ -388,11 +427,16 @@ final class TalkinClient {
                             }
                             say(BotEngine.getWelcomeMessage(from));
                         }
+                    } else if (type.equals("user_left")) {
+                        if (brain != null) brain.onLeave(from);
                     } else if (type.equals("text")) {
                         String incoming = e.text(6) == null ? "" : e.text(6).trim();
                         handleRoomText(from, incoming);
                     }
                 }
+            } else if (f.number(1) == 12 && f.has(9)) {
+                Proto m = Proto.parse(f.raw(9));
+                if (m.text(1).equals("text") && brain != null) brain.onDm(m.text(3), m.text(5));
             }
         } catch (IllegalArgumentException ignored) {
             // Frame format we do not understand.

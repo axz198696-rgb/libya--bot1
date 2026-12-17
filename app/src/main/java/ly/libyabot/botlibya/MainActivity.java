@@ -51,7 +51,8 @@ public class MainActivity extends Activity {
     private EditText password;
     private EditText room;
     private EditText roomPassword;
-    private EditText profileStatus;
+    private EditText profileStatus, farewellField, dmReplyField, badWordsField, autoRepliesField,
+            announceField, announceMinField;
     private EditText welcome;
 
     private CheckBox autoWelcome;
@@ -260,6 +261,22 @@ public class MainActivity extends Activity {
             else addLog("حُفظت الحالة، وتُرسل عند تشغيل البوت.");
         });
 
+        box.addView(makeText("مزايا البوت (اتركها فارغة لتعطيلها). استخدم {name} لاسم العضو"));
+        farewellField = featureInput(box, "رسالة وداع عند خروج عضو", "farewell", false);
+        dmReplyField = featureInput(box, "رد تلقائي على الرسائل الخاصة", "dmReply", false);
+        badWordsField = featureInput(box, "كلمات ممنوعة (مفصولة بفاصلة)", "badWords", true);
+        autoRepliesField = featureInput(box, "ردود تلقائية: سطر لكل رد بصيغة كلمة=الرد", "autoReplies", true);
+        announceField = featureInput(box, "نص الإعلان الدوري (فارغ = حكمة عشوائية)", "announce", false);
+        announceMinField = featureInput(box, "كل كم دقيقة؟ (0 = إيقاف، الحد الأدنى 5)", "announceMin", false);
+        announceMinField.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        Button saveFeatures = makeButton("حفظ مزايا البوت");
+        box.addView(saveFeatures);
+        saveFeatures.setOnClickListener(v -> {
+            saveFeatures();
+            if (client != null) client.setBrain(brainConfig(), brainStore());
+            addLog("تم حفظ مزايا البوت.");
+        });
+
         Button startBot = makeButton("تشغيل البوت");
         box.addView(startBot);
         startBot.setOnClickListener(v -> startBot());
@@ -424,9 +441,52 @@ public class MainActivity extends Activity {
             MainActivity a = ui;
             if (a != null) a.runOnUiThread(() -> a.show(text, online));
         });
+        saveFeatures();
+        client.setBrain(brainConfig(), brainStore());
         client.setStatus(profileStatus.getText().toString());
         client.start();
         watchNetwork();
+    }
+
+    private EditText featureInput(LinearLayout box, String hint, String key, boolean multiline) {
+        EditText field = makeInput(hint);
+        field.setText(prefs.getString(key, ""));
+        if (multiline) {
+            field.setSingleLine(false);
+            field.setMinLines(3);
+        }
+        box.addView(field);
+        return field;
+    }
+
+    private void saveFeatures() {
+        prefs.edit()
+                .putString("farewell", farewellField.getText().toString())
+                .putString("dmReply", dmReplyField.getText().toString())
+                .putString("badWords", badWordsField.getText().toString())
+                .putString("autoReplies", autoRepliesField.getText().toString())
+                .putString("announce", announceField.getText().toString())
+                .putString("announceMin", announceMinField.getText().toString())
+                .apply();
+    }
+
+    private BotBrain.Config brainConfig() {
+        BotBrain.Config c = new BotBrain.Config();
+        c.farewell = farewellField.getText().toString();
+        c.dmReply = dmReplyField.getText().toString();
+        c.badWords = badWordsField.getText().toString();
+        c.autoReplies = autoRepliesField.getText().toString();
+        c.announce = announceField.getText().toString();
+        try { c.announceMinutes = Integer.parseInt(announceMinField.getText().toString().trim()); }
+        catch (NumberFormatException e) { c.announceMinutes = 0; }
+        return c;
+    }
+
+    private BotBrain.Store brainStore() {
+        return new BotBrain.Store() {
+            @Override public String load() { return prefs.getString("points", ""); }
+            @Override public void save(String data) { prefs.edit().putString("points", data).apply(); }
+        };
     }
 
     private void show(String text, boolean online) {

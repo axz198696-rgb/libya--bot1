@@ -1,0 +1,371 @@
+package ly.libyabot.botlibya;
+
+import java.math.BigDecimal;
+import java.math.MathContext;
+import java.text.SimpleDateFormat;
+import java.util.*;
+import java.util.concurrent.*;
+
+/** Room features: protection, games, quiz, points, auto replies. Runs on the client's worker thread. */
+final class BotBrain {
+    interface Out {
+        void room(String text);
+        void dm(String to, String text);
+        void kick(String user);
+        void ban(String user);
+    }
+
+    interface Store {
+        String load();
+        void save(String data);
+    }
+
+    static final class Config {
+        String farewell = "", dmReply = "", badWords = "", autoReplies = "", announce = "";
+        int announceMinutes = 0;
+    }
+
+    private static final String HELP = "🤖 الأوامر: !quiz مسابقة | !guess تخمين | !dice !coin !luck | "
+            + "!joke !hikma | !top !points | !time | !calc 2+3*4 | للمشرفين: !kick اسم  !ban اسم";
+
+    private static final String[][] QUIZ = {
+        {"ما عاصمة ليبيا؟", "طرابلس"},
+        {"ما العملة الرسمية في ليبيا؟", "الدينار", "دينار"},
+        {"ما أكبر دولة عربية مساحة؟", "الجزائر"},
+        {"ما أطول نهر في العالم؟", "النيل"},
+        {"ما أكبر كوكب في المجموعة الشمسية؟", "المشتري"},
+        {"كم عدد ألوان قوس قزح؟", "7", "سبعة", "سبع"},
+        {"ما أكبر صحراء حارة في العالم؟", "الصحراء الكبرى", "الصحراء الكبري"},
+        {"ما عاصمة مصر؟", "القاهرة"},
+        {"ما ناتج 12 × 12؟", "144"},
+        {"ما الحيوان الملقب بملك الغابة؟", "الاسد", "أسد"},
+        {"ما عاصمة تونس؟", "تونس"},
+        {"في أي شهر هجري يصوم المسلمون؟", "رمضان"},
+        {"كم عدد أيام الأسبوع؟", "7", "سبعة", "سبع"},
+        {"ما أصغر قارة مساحة؟", "استراليا", "اوقيانوسيا"},
+    };
+    private static final String[] JOKES = {
+        "قال المعلم: ما أسرع وسيلة نقل؟ قال الطالب: الشائعة يا أستاذ! 😄",
+        "قال الأب لابنه: كيف الامتحانات؟ قال: ممتاز، ستفاجأ بالنتيجة. وفوجئ فعلاً 😅",
+        "المريض: يا دكتور أنساني النسيان. الدكتور: ومنذ متى؟ المريض: منذ متى ماذا؟ 🤭",
+        "سألوا كسولاً: ما هوايتك؟ قال: النوم، وأتدرب عليها يومياً 😴",
+        "قال طالب لصديقه: أصعب مادة هي التي ينام فيها الواحد يوم الشرح 😂",
+    };
+    private static final String[] HIKMA = {
+        "الصبر مفتاح الفرج 🌹", "من جدّ وجد ومن زرع حصد 🌱", "الوقت كالسيف إن لم تقطعه قطعك ⏳",
+        "خير الكلام ما قلّ ودلّ ✨", "ما خاب من استشار 🤝", "الجار قبل الدار والرفيق قبل الطريق 🏡",
+        "العلم في الصغر كالنقش على الحجر 📚",
+    };
+    private static final String[] LUCK = {
+        "حظك اليوم ممتاز 🍀", "يوم عادي، لا تتعجل ☕", "فرصة جميلة قادمة، انتبه لها 🌟",
+        "ابتسم وسيمشي كل شيء 😊", "الصبر اليوم أفضل من العجلة 🐢",
+    };
+
+    private final Out out;
+    private final Store store;
+    private final ScheduledExecutorService worker;
+    private final String self;
+    private final Config cfg;
+    private final Random rnd = new Random();
+    private final Map<String, Integer> points = new HashMap<>();
+    private final Map<String, Integer> strikes = new HashMap<>();
+    private final Map<String, Long> cooldown = new HashMap<>();
+    private int quiz = -1;
+    private long quizId;
+    private int secret;
+    private ScheduledFuture<?> announceTask;
+
+    BotBrain(Config cfg, Store store, Out out, ScheduledExecutorService worker, String self) {
+        this.cfg = cfg;
+        this.store = store;
+        this.out = out;
+        this.worker = worker;
+        this.self = self;
+        String saved = store == null ? null : store.load();
+        if (saved != null) {
+            for (String line : saved.split("\n")) {
+                int i = line.lastIndexOf('\t');
+                if (i > 0) {
+                    try { points.put(line.substring(0, i), Integer.parseInt(line.substring(i + 1).trim())); }
+                    catch (NumberFormatException ignored) { }
+                }
+            }
+        }
+    }
+
+    // ---- events ----
+
+    /** Returns true if the message was handled (so no other reply is sent). */
+    boolean onRoomText(String from, String role, String text) {
+        String t = text == null ? "" : text.trim();
+        if (t.isEmpty()) return false;
+        boolean admin = isAdmin(role);
+        if (!admin && hasBadWord(t)) { strike(from); return true; }
+        if (t.startsWith("!")) return command(from, admin, t);
+        if (secret > 0 && t.matches("\\d{1,3}")) { guess(from, Integer.parseInt(t)); return true; }
+        if (quiz >= 0 && checkQuiz(from, t)) return true;
+        return autoReply(from, t);
+    }
+
+    void onLeave(String name) {
+        if (!cfg.farewell.trim().isEmpty()) out.room(cfg.farewell.replace("{name}", name));
+    }
+
+    void onDm(String from, String text) {
+        if (cfg.dmReply.trim().isEmpty() || from.equalsIgnoreCase(self)) return;
+        if (!cool("dm:" + from.toLowerCase(Locale.ROOT), 10 * 60_000L)) return;
+        out.dm(from, cfg.dmReply.replace("{name}", from));
+    }
+
+    void startAnnounce() {
+        stopAnnounce();
+        int m = cfg.announceMinutes;
+        if (m <= 0) return;
+        m = Math.max(m, 5); // keep it from becoming spam
+        announceTask = worker.scheduleWithFixedDelay(new Runnable() {
+            @Override public void run() {
+                try {
+                    String t = cfg.announce.trim();
+                    out.room(t.isEmpty() ? "💡 " + pick(HIKMA) : t);
+                } catch (RuntimeException ignored) { }
+            }
+        }, m, m, TimeUnit.MINUTES);
+    }
+
+    void stopAnnounce() {
+        if (announceTask != null) announceTask.cancel(false);
+        announceTask = null;
+    }
+
+    // ---- commands ----
+
+    private boolean command(String from, boolean admin, String t) {
+        int sp = t.indexOf(' ');
+        String cmd = (sp < 0 ? t : t.substring(0, sp)).toLowerCase(Locale.ROOT);
+        String arg = sp < 0 ? "" : t.substring(sp + 1).trim();
+        switch (cmd) {
+            case "!help": out.room(HELP); return true;
+            case "!dice": out.room("🎲 " + from + " رمى النرد: " + (1 + rnd.nextInt(6))); return true;
+            case "!coin": out.room("🪙 " + from + ": " + (rnd.nextBoolean() ? "صورة" : "كتابة")); return true;
+            case "!luck": out.room("🔮 " + from + "، " + pick(LUCK)); return true;
+            case "!joke": out.room(pick(JOKES)); return true;
+            case "!hikma": out.room("💡 " + pick(HIKMA)); return true;
+            case "!time": out.room(libyaTime()); return true;
+            case "!top": out.room(top()); return true;
+            case "!points": out.room("⭐ " + from + " لديك " + get(from) + " نقطة"); return true;
+            case "!calc": out.room(calc(arg)); return true;
+            case "!guess":
+                if (secret == 0) secret = 1 + rnd.nextInt(100);
+                out.room("🔢 خمّنوا رقماً من 1 إلى 100، اكتبوا الرقم فقط!");
+                return true;
+            case "!quiz": startQuiz(); return true;
+            case "!skip":
+                if (quiz >= 0) { out.room("⏭️ الإجابة: " + QUIZ[quiz][1]); quiz = -1; }
+                return true;
+            case "!kick":
+            case "!ban":
+                if (!admin) return true;
+                String target = arg.split("\\s+")[0];
+                if (target.isEmpty() || target.equalsIgnoreCase(self)) { out.room("اكتب: " + cmd + " اسم_العضو"); return true; }
+                if (cmd.equals("!kick")) out.kick(target); else out.ban(target);
+                out.room("✅ تم تنفيذ " + cmd + " على " + target);
+                return true;
+            default: return false;
+        }
+    }
+
+    // ---- protection and replies ----
+
+    private boolean hasBadWord(String t) {
+        String n = norm(t);
+        for (String w : cfg.badWords.split("[,\n،]")) {
+            String x = norm(w);
+            if (!x.isEmpty() && n.contains(x)) return true;
+        }
+        return false;
+    }
+
+    private void strike(String from) {
+        String key = from.toLowerCase(Locale.ROOT);
+        int n = strikes.containsKey(key) ? strikes.get(key) + 1 : 1;
+        if (n >= 3) {
+            strikes.remove(key);
+            out.room("🚫 " + from + " تم طرده بسبب تكرار الكلمات الممنوعة");
+            out.kick(from);
+        } else {
+            strikes.put(key, n);
+            out.room("⚠️ " + from + " هذه الكلمة ممنوعة هنا (تحذير " + n + "/3)");
+        }
+    }
+
+    private boolean autoReply(String from, String t) {
+        String n = norm(t);
+        for (String line : cfg.autoReplies.split("\n")) {
+            int i = line.indexOf('=');
+            if (i <= 0) continue;
+            String key = norm(line.substring(0, i));
+            String reply = line.substring(i + 1).trim();
+            if (!key.isEmpty() && !reply.isEmpty() && n.contains(key) && cool("ar:" + key, 20_000L)) {
+                out.room(reply.replace("{name}", from));
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // ---- games ----
+
+    private void startQuiz() {
+        if (quiz < 0) {
+            quiz = rnd.nextInt(QUIZ.length);
+            final long id = ++quizId;
+            worker.schedule(new Runnable() {
+                @Override public void run() {
+                    if (quiz >= 0 && quizId == id) {
+                        out.room("⌛ انتهى الوقت، الإجابة: " + QUIZ[quiz][1]);
+                        quiz = -1;
+                    }
+                }
+            }, 60, TimeUnit.SECONDS);
+        }
+        out.room("❓ سؤال: " + QUIZ[quiz][0] + " (60 ثانية)");
+    }
+
+    private boolean checkQuiz(String from, String t) {
+        String n = stripAl(norm(t));
+        for (int i = 1; i < QUIZ[quiz].length; i++) {
+            if (n.equals(stripAl(norm(QUIZ[quiz][i])))) {
+                add(from, 2);
+                out.room("✅ " + from + " أجاب صح! +2 نقطة (المجموع " + get(from) + ")");
+                quiz = -1;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void guess(String from, int n) {
+        if (n < 1 || n > 100) return;
+        if (n == secret) {
+            secret = 0;
+            add(from, 3);
+            out.room("🎉 " + from + " خمّن الرقم " + n + "! +3 نقاط (المجموع " + get(from) + ")");
+        } else {
+            out.room(n < secret ? "⬆️ الرقم أكبر من " + n : "⬇️ الرقم أصغر من " + n);
+        }
+    }
+
+    // ---- points ----
+
+    private int get(String name) {
+        Integer v = points.get(name.toLowerCase(Locale.ROOT));
+        return v == null ? 0 : v;
+    }
+
+    private void add(String name, int p) {
+        points.put(name.toLowerCase(Locale.ROOT), get(name) + p);
+        if (store != null) {
+            StringBuilder sb = new StringBuilder();
+            for (Map.Entry<String, Integer> e : points.entrySet())
+                sb.append(e.getKey()).append('\t').append(e.getValue()).append('\n');
+            store.save(sb.toString());
+        }
+    }
+
+    private String top() {
+        List<Map.Entry<String, Integer>> list = new ArrayList<>(points.entrySet());
+        Collections.sort(list, new Comparator<Map.Entry<String, Integer>>() {
+            @Override public int compare(Map.Entry<String, Integer> a, Map.Entry<String, Integer> b) {
+                return b.getValue() - a.getValue();
+            }
+        });
+        if (list.isEmpty()) return "🏆 لا توجد نقاط بعد، جرّبوا !quiz أو !guess";
+        StringBuilder sb = new StringBuilder("🏆 أفضل الأعضاء: ");
+        for (int i = 0; i < Math.min(5, list.size()); i++)
+            sb.append(i == 0 ? "" : " | ").append(i + 1).append(") ")
+              .append(list.get(i).getKey()).append(" (").append(list.get(i).getValue()).append(")");
+        return sb.toString();
+    }
+
+    // ---- helpers ----
+
+    private boolean cool(String key, long ms) {
+        long now = System.currentTimeMillis();
+        Long last = cooldown.get(key);
+        if (last != null && now - last < ms) return false;
+        cooldown.put(key, now);
+        return true;
+    }
+
+    private String pick(String[] a) { return a[rnd.nextInt(a.length)]; }
+
+    private static boolean isAdmin(String role) {
+        String r = role == null ? "" : role.toLowerCase(Locale.ROOT);
+        return r.contains("admin") || r.contains("owner") || r.contains("creator");
+    }
+
+    static String norm(String s) {
+        return s.toLowerCase(Locale.ROOT).replaceAll("[\\u064B-\\u065F\\u0670\\u0640]", "")
+                .replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا').replace('ة', 'ه')
+                .replace('ى', 'ي').replaceAll("\\s+", " ").trim();
+    }
+
+    private static String stripAl(String s) { return s.startsWith("ال") && s.length() > 2 ? s.substring(2) : s; }
+
+    private static String libyaTime() {
+        SimpleDateFormat f = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US);
+        f.setTimeZone(TimeZone.getTimeZone("Africa/Tripoli"));
+        return "🕐 الوقت في ليبيا: " + f.format(new Date());
+    }
+
+    // ---- calculator: + - * / ( ) and decimals ----
+
+    static String calc(String expr) {
+        String s = expr.replace(" ", "").replace('×', '*').replace('÷', '/').replace('،', '.');
+        for (char c = '٠'; c <= '٩'; c++) s = s.replace(c, (char) ('0' + (c - '٠')));
+        if (s.isEmpty() || s.length() > 60) return "اكتب مسألة مثل: !calc 2+3*4";
+        try {
+            int[] p = {0};
+            double v = sum(s, p);
+            if (p[0] != s.length() || Double.isNaN(v) || Double.isInfinite(v)) throw new IllegalArgumentException();
+            return "🧮 = " + new BigDecimal(v).round(new MathContext(10)).stripTrailingZeros().toPlainString();
+        } catch (RuntimeException e) {
+            return "المسألة غير صحيحة، مثال: !calc (2+3)*4";
+        }
+    }
+
+    private static double sum(String s, int[] p) {
+        double v = prod(s, p);
+        while (p[0] < s.length() && (s.charAt(p[0]) == '+' || s.charAt(p[0]) == '-')) {
+            char op = s.charAt(p[0]++);
+            double r = prod(s, p);
+            v = op == '+' ? v + r : v - r;
+        }
+        return v;
+    }
+
+    private static double prod(String s, int[] p) {
+        double v = unary(s, p);
+        while (p[0] < s.length() && (s.charAt(p[0]) == '*' || s.charAt(p[0]) == '/')) {
+            char op = s.charAt(p[0]++);
+            double r = unary(s, p);
+            v = op == '*' ? v * r : v / r;
+        }
+        return v;
+    }
+
+    private static double unary(String s, int[] p) {
+        if (p[0] >= s.length()) throw new IllegalArgumentException();
+        char c = s.charAt(p[0]);
+        if (c == '-') { p[0]++; return -unary(s, p); }
+        if (c == '(') {
+            p[0]++;
+            double v = sum(s, p);
+            if (p[0] >= s.length() || s.charAt(p[0]++) != ')') throw new IllegalArgumentException();
+            return v;
+        }
+        int st = p[0];
+        while (p[0] < s.length() && (Character.isDigit(s.charAt(p[0])) || s.charAt(p[0]) == '.')) p[0]++;
+        return Double.parseDouble(s.substring(st, p[0]));
+    }
+}
