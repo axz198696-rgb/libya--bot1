@@ -51,6 +51,11 @@ final class TalkinClient {
     private long heartbeatCount;
     private long lastHeartbeatReplyAt;
     private long lastFrameNumber = -1L;
+    // WebSocket control-frame diagnostics (separate from Talkinchat frame 99).
+    private long pongCount;
+    private long lastPongAt;
+    private int closingCode = -1;
+    private String closingReason = "";
 
     TalkinClient(String user, String pass, String room, String roomPassword,
                  String deviceId, SharedPreferences preferences, Listener listener) {
@@ -151,6 +156,10 @@ final class TalkinClient {
                     lastHeartbeatReplyAt = 0L;
                     heartbeatCount = 0L;
                     lastFrameNumber = -1L;
+                    pongCount = 0L;
+                    lastPongAt = 0L;
+                    closingCode = -1;
+                    closingReason = "";
                     listener.onStatus("اتصال الخادم قائم، جاري دخول الغرفة...", false);
                     roomJoined = false;
                     joinSent = false;
@@ -165,8 +174,29 @@ final class TalkinClient {
                 run(ws, new Runnable() { @Override public void run() { handle(frame.toByteArray()); } });
             }
             @Override public void onClosing(WebSocket ws, final int code, final String reason) {
-                ws.close(1000, null);
-                run(ws, new Runnable() { @Override public void run() { retry("أغلق الخادم الاتصال " + code + " " + reason); } });
+                // Record the server's close request; wait for onClosed before reconnecting.
+                run(ws, new Runnable() { @Override public void run() {
+                    closingCode = code;
+                    closingReason = reason == null ? "" : reason;
+                    listener.onStatus("طلب الخادم إغلاق WebSocket: code=" + code
+                            + " reason=" + closingReason, false);
+                } });
+                ws.close(code, reason);
+            }
+            @Override public void onClosed(WebSocket ws, final int code, final String reason) {
+                run(ws, new Runnable() { @Override public void run() {
+                    retry("اكتمل إغلاق WebSocket: code=" + code
+                            + " reason=" + (reason == null ? "" : reason)
+                            + " | onClosing=" + closingCode + ":" + closingReason);
+                } });
+            }
+            @Override public void onPong(WebSocket ws, final ByteString payload) {
+                run(ws, new Runnable() { @Override public void run() {
+                    pongCount++;
+                    lastPongAt = System.currentTimeMillis();
+                    listener.onStatus("وصل WebSocket Pong #" + pongCount
+                            + "؛ طول الرد=" + (payload == null ? 0 : payload.size()) + " بايت", true);
+                } });
             }
             @Override public void onFailure(WebSocket ws, final Throwable t, Response response) {
                 run(ws, new Runnable() { @Override public void run() {
@@ -193,7 +223,10 @@ final class TalkinClient {
                 + " | عمر آخر إطار=" + frameAgeSeconds + "ث"
                 + " | نبضات 99=" + heartbeatCount
                 + " | عمر آخر نبضة=" + heartbeatAgeSeconds + "ث"
-                + " | رد آخر نبضة=" + (lastHeartbeatReplyAt > 0L ? "أُرسل" : "لا يوجد");
+                + " | رد آخر نبضة 99=" + (lastHeartbeatReplyAt > 0L ? "قُبل في طابور الإرسال" : "لا يوجد")
+                + " | WebSocket Pong=" + pongCount
+                + " | عمر آخر Pong=" + (lastPongAt > 0L ? ((now - lastPongAt) / 1000L) + "ث" : "لا يوجد")
+                + " | onClosing=" + closingCode + ":" + closingReason;
         socket = null;
         roomJoined = false;
         if (brain != null) brain.stopAnnounce();
