@@ -32,7 +32,8 @@ final class TalkinClient {
     private boolean joinSent;
     private boolean loggedIn;
     private String status = "";
-    private final java.util.Set<Long> seen = new java.util.HashSet<>();
+    private final java.util.LinkedHashSet<Long> seen = new java.util.LinkedHashSet<>();
+    private boolean roomJoined;
     private int delay = 2;
     private long lastSend;
 
@@ -63,7 +64,7 @@ final class TalkinClient {
         if (status.isEmpty()) return;
         socket.send(ByteString.of(new Proto().put(1, "profile_update").put(2, "status")
                 .put(11, status).bytes()));
-        listener.onStatus("تم إرسال حالة الحساب", true);
+        listener.onStatus("تم إرسال طلب تحديث حالة الحساب (بانتظار تأكيد الخادم)", true);
     }
 
     void start() { worker.execute(connectTask); }
@@ -113,8 +114,7 @@ final class TalkinClient {
     private void open(Proto auth) {
         // Same rule as the official app: the server port counts only when method is exactly "n".
         String port = "n".equals(auth.text(8)) ? auth.text(7) : "5333";
-        listener.onStatus("المنفذ " + port + " | method=[" + auth.text(8) + "] server=[" + auth.text(7)
-                + "] ping_timer=" + auth.number(9) + " ack_room=" + auth.number(10), true);
+        listener.onStatus("تم قبول المصادقة؛ جاري فتح اتصال الغرفة", false);
         String token = orZero(auth.text(5)) + "@" + deviceId + "@" + MODEL + "@android@"
                 + java.util.Locale.getDefault().getLanguage() + "@" + orZero(auth.text(4)) + "@0@0";
         Request.Builder request = new Request.Builder()
@@ -123,7 +123,8 @@ final class TalkinClient {
         socket = http.newWebSocket(request.build(), new WebSocketListener() {
             @Override public void onOpen(final WebSocket ws, Response response) {
                 run(ws, new Runnable() { @Override public void run() {
-                    listener.onStatus("متصل، جاري دخول الغرفة...", true);
+                    listener.onStatus("اتصال الخادم قائم، جاري دخول الغرفة...", false);
+                    roomJoined = false;
                     joinSent = false;
                     loggedIn = false;
                     seen.clear();
@@ -156,6 +157,7 @@ final class TalkinClient {
     private void retry(String why) {
         if (stopped) return;
         socket = null;
+        roomJoined = false;
         listener.onStatus("انقطع: " + why + " — إعادة المحاولة بعد " + delay + " ث", false);
         worker.schedule(connectTask, delay, TimeUnit.SECONDS);
         delay = Math.min(delay * 2, 60);
@@ -190,7 +192,14 @@ final class TalkinClient {
     private void handle(byte[] frame) {
         try {
             Proto f = Proto.parse(frame);
-            if (seen.add(f.number(1))) listener.onStatus("إطار من الخادم رقم " + f.number(1), true);
+            long frameId = f.number(1);
+            if (frameId > 0) {
+                if (!seen.add(frameId)) return;
+                if (seen.size() > 512) {
+                    java.util.Iterator<Long> it = seen.iterator();
+                    if (it.hasNext()) { it.next(); it.remove(); }
+                }
+            }
             if (f.number(1) == 99) {
                 // Server heartbeat: the official app answers with an "ok" frame.
                 socket.send(ByteString.of(new Proto().put(1, "ok").bytes()));
@@ -206,11 +215,13 @@ final class TalkinClient {
                 String from = e.text(2).isEmpty() ? e.text(22) : e.text(2);
                 String problem = roomProblem(type);
                 if (problem != null) {
+                    roomJoined = false;
                     listener.onStatus(problem, false);
                 } else if (type.equals("you_joined") || type.equals("you_rejoined")) {
                     delay = 2;
+                    roomJoined = true;
                     listener.onStatus("البوت داخل الغرفة: " + room, true);
-                } else if (!from.equalsIgnoreCase(user) && room.equalsIgnoreCase(e.text(13))) {
+                } else if (roomJoined && !from.equalsIgnoreCase(user) && room.equalsIgnoreCase(e.text(13))) {
                     if (type.equals("user_joined") || type.equals("joined")) {
                         say(BotEngine.getWelcomeMessage(from));
                     } else if (type.equals("text")) {
