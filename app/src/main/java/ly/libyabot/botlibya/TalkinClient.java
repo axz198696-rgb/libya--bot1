@@ -1,6 +1,7 @@
 package ly.libyabot.botlibya;
 
 import android.util.Base64;
+import android.content.SharedPreferences;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
@@ -36,13 +37,16 @@ final class TalkinClient {
     private final java.util.LinkedHashMap<String, Long> recentWelcomes = new java.util.LinkedHashMap<>();
     // Member-specific, one-minute window for the two-message publish command.
     private final java.util.Map<String, Long> pendingPostRequests = new java.util.HashMap<>();
+    private final java.util.Map<String, PendingAdminAction> pendingAdminActions = new java.util.HashMap<>();
+    private final AccessControl access;
     private boolean roomJoined;
     private int delay = 2;
     private long lastSend;
 
     TalkinClient(String user, String pass, String room, String roomPassword,
-                 String deviceId, Listener listener) {
+                 String deviceId, SharedPreferences preferences, Listener listener) {
         this.roomPassword = roomPassword == null ? "" : roomPassword;
+        this.access = new AccessControl(preferences);
         this.user = user;
         this.pass = pass.trim();
         this.room = room;
@@ -204,6 +208,148 @@ final class TalkinClient {
         return null;
     }
 
+    private static final class PendingAdminAction {
+        final String action;
+        final long expiresAt;
+        PendingAdminAction(String action, long expiresAt) {
+            this.action = action;
+            this.expiresAt = expiresAt;
+        }
+    }
+
+    /** All privilege decisions use the sender supplied by the Talkinchat event, never message text. */
+    private void handleRoomText(String from, String incoming) {
+        if (incoming.isEmpty()) return;
+        String sender = AccessControl.normalize(from);
+        long now = System.currentTimeMillis();
+
+        PendingAdminAction pendingAction = pendingAdminActions.get(sender);
+        if (pendingAction != null) {
+            pendingAdminActions.remove(sender);
+            if (pendingAction.expiresAt >= now && access.isOwner(from)) {
+                applyOwnerAction(pendingAction.action, incoming);
+                return;
+            }
+        }
+
+        if (incoming.equals("تحكم") || incoming.equals("إلغاء تحكم")
+                || incoming.equalsIgnoreCase("VIP") || incoming.equals("إلغاء VIP")) {
+            if (!access.isOwner(from)) {
+                say("عذراً، هذا الأمر مخصص للمالك الأساسي فقط.");
+                return;
+            }
+            String action = incoming.equals("تحكم") ? "grant_controller"
+                    : incoming.equals("إلغاء تحكم") ? "revoke_controller"
+                    : incoming.equalsIgnoreCase("VIP") ? "grant_vip" : "revoke_vip";
+            pendingAdminActions.put(sender, new PendingAdminAction(action, now + 60000L));
+            say("اكتب معرّف العضو الآن خلال دقيقة لتنفيذ الأمر.");
+            return;
+        }
+
+        if (incoming.equals("قائمة VIP")) {
+            if (access.isOwner(from)) say(access.vipList());
+            else say("عذراً، عرض قائمة VIP متاح للمالك الأساسي فقط.");
+            return;
+        }
+
+        if (handleRoomManagementCommand(from, incoming)) return;
+
+        String senderKey = sender;
+        Long pendingUntil = pendingPostRequests.get(senderKey);
+        if (pendingUntil != null && pendingUntil >= now) {
+            pendingPostRequests.remove(senderKey);
+            if (!access.isVip(from)) {
+                say("عذراً، النشر متاح لأعضاء VIP فقط.");
+            } else if (!incoming.equals("نشر") && !incoming.equals("!نشر")) {
+                say(incoming);
+                listener.onStatus("استلم البوت نص النشر من " + from
+                        + " ووضعه للإرسال في الغرفة.", true);
+            } else {
+                say("لم يتم نشر نص فارغ. اكتب «نشر» للبدء من جديد.");
+            }
+            return;
+        }
+
+        pendingPostRequests.remove(senderKey);
+        if (incoming.equals("نشر") || incoming.equals("!نشر")) {
+            if (!access.isVip(from)) {
+                say("عذراً، النشر متاح لأعضاء VIP فقط.");
+                return;
+            }
+            pendingPostRequests.put(senderKey, now + 60000L);
+            say(from + "، اكتب نص المنشور الآن خلال دقيقة.");
+            return;
+        }
+
+        String commandReply = BotEngine.processCommand(incoming);
+        if (commandReply != null && !commandReply.isEmpty()) say(commandReply);
+    }
+
+    private void applyOwnerAction(String action, String targetText) {
+        String target = targetText.trim();
+        if (target.isEmpty() || target.length() > 64 || target.contains(" ")) {
+            say("معرّف العضو غير صالح. أعد الأمر واكتب معرّفاً واحداً.");
+            return;
+        }
+        boolean changed;
+        switch (action) {
+            case "grant_controller":
+                changed = access.grantController(target);
+                say(changed ? "تم منح " + target + " صلاحية التحكم."
+                        : "العضو يملك صلاحية التحكم بالفعل أو أن المعرّف غير صالح.");
+                break;
+            case "revoke_controller":
+                changed = access.revokeController(target);
+                say(changed ? "تم سحب صلاحية التحكم من " + target + "."
+                        : "لم يكن العضو ضمن قائمة المتحكمين.");
+                break;
+            case "grant_vip":
+                changed = access.grantVip(target);
+                say(changed ? "تم منح " + target + " عضوية VIP."
+                        : "العضو عضو VIP بالفعل أو أن المعرّف غير صالح.");
+                break;
+            case "revoke_vip":
+                changed = access.revokeVip(target);
+                pendingPostRequests.remove(AccessControl.normalize(target));
+                say(changed ? "تم إلغاء عضوية VIP من " + target + "."
+                        : "العضو ليس ضمن قائمة VIP.");
+                break;
+            default:
+                break;
+        }
+    }
+
+    /** Controllers may moderate the current room, but cannot alter controller or VIP lists. */
+    private boolean handleRoomManagementCommand(String from, String incoming) {
+        if (!incoming.startsWith("طرد ") && !incoming.startsWith("رتبة ")) return false;
+        if (!access.canManageRoom(from)) {
+            say("عذراً، هذا الأمر متاح للمالك أو لمن مُنح صلاحية التحكم.");
+            return true;
+        }
+        String[] parts = incoming.trim().split("\\s+");
+        if (parts.length == 2 && parts[0].equals("طرد")) {
+            String target = parts[1];
+            socket.send(ByteString.of(new Proto().put(1, "room_admin").put(2, "kick")
+                    .put(4, target).put(6, room).put(11, "none").bytes()));
+            say("تم إرسال طلب طرد العضو " + target + " إلى الخادم.");
+            return true;
+        }
+        if (parts.length == 3 && parts[0].equals("رتبة")) {
+            String target = parts[1];
+            String role = parts[2].toLowerCase(java.util.Locale.ROOT);
+            if (!role.equals("admin") && !role.equals("member") && !role.equals("none")) {
+                say("الرتب المسموحة بهذا الأمر: admin أو member أو none.");
+                return true;
+            }
+            socket.send(ByteString.of(new Proto().put(1, "room_admin").put(2, "change_role")
+                    .put(4, target).put(6, room).put(11, role).bytes()));
+            say("تم إرسال طلب تغيير رتبة " + target + " إلى الخادم.");
+            return true;
+        }
+        say("الصيغة: طرد معرّف_العضو أو رتبة معرّف_العضو admin/member/none");
+        return true;
+    }
+
     private void handle(byte[] frame) {
         try {
             Proto f = Proto.parse(frame);
@@ -244,30 +390,7 @@ final class TalkinClient {
                         }
                     } else if (type.equals("text")) {
                         String incoming = e.text(6) == null ? "" : e.text(6).trim();
-                        String senderKey = from.toLowerCase(java.util.Locale.ROOT);
-                        long now = System.currentTimeMillis();
-                        Long pendingUntil = pendingPostRequests.get(senderKey);
-
-                        if (pendingUntil != null && pendingUntil >= now) {
-                            pendingPostRequests.remove(senderKey);
-                            if (!incoming.isEmpty() && !incoming.equals("نشر")) {
-                                // Publish exactly the text supplied by the same member.
-                                say(incoming);
-                                listener.onStatus("استلم البوت نص النشر من " + from
-                                        + " ووضعه للإرسال في الغرفة.", true);
-                            } else {
-                                say("لم يتم نشر نص فارغ. اكتب «نشر» للبدء من جديد.");
-                            }
-                        } else {
-                            pendingPostRequests.remove(senderKey);
-                            if (incoming.equals("نشر") || incoming.equals("!نشر")) {
-                                pendingPostRequests.put(senderKey, now + 60000L);
-                                say(from + "، اكتب نص المنشور الآن خلال دقيقة.");
-                            } else {
-                                String commandReply = BotEngine.processCommand(incoming);
-                                if (commandReply != null && !commandReply.isEmpty()) say(commandReply);
-                            }
-                        }
+                        handleRoomText(from, incoming);
                     }
                 }
             }
