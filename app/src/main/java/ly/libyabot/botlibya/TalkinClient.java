@@ -22,7 +22,7 @@ final class TalkinClient {
     private static String orZero(String v) { return v.isEmpty() ? "0" : v; }
 
     private final OkHttpClient http = new OkHttpClient.Builder()
-            .pingInterval(0, TimeUnit.SECONDS) // test: no WebSocket pings.build();
+            .pingInterval(0, TimeUnit.SECONDS).build();
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
     private final String user, pass, room, roomPassword, deviceId;
     private final Listener listener;
