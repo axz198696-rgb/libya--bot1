@@ -112,14 +112,14 @@ public final class TalkinchatAuthApi {
             return field.wireType == 0 ? field.varint != 0 : null;
         }
 
-        /** The official coroutine treats result == "ok" as auth success. */
+        /** Matches the official coroutine's exact result == "ok" check. */
         public boolean isSuccessfulLogin() {
-            return "ok".equals(result) && userId != null && !userId.isEmpty();
+            return "ok".equals(result);
         }
 
-        /** Convert only verified successful response data into a local session record. */
+        /** Session metadata is available only when success and user_id are present. */
         public TalkinchatSession toSession() {
-            if (!isSuccessfulLogin()) return null;
+            if (!isSuccessfulLogin() || userId == null || userId.isEmpty()) return null;
             return new TalkinchatSession(
                     userId, server, method, photoUrl, photoVersion, id,
                     enablePing, enableRoomAck);
