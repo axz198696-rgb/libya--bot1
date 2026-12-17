@@ -40,6 +40,7 @@ final class TalkinClient {
     private final java.util.Map<String, Long> pendingPostRequests = new java.util.HashMap<>();
     private final java.util.Map<String, PendingAdminAction> pendingAdminActions = new java.util.HashMap<>();
     private final AccessControl access;
+    private final PostBoard board;
     private boolean roomJoined;
     private int delay = 2;
     private long lastSend;
@@ -48,6 +49,11 @@ final class TalkinClient {
                  String deviceId, SharedPreferences preferences, Listener listener) {
         this.roomPassword = roomPassword == null ? "" : roomPassword;
         this.access = new AccessControl(preferences);
+        final SharedPreferences prefs = preferences;
+        this.board = new PostBoard(new BotBrain.Store() {
+            @Override public String load() { return prefs.getString("posts", ""); }
+            @Override public void save(String data) { prefs.edit().putString("posts", data).apply(); }
+        });
         this.user = user;
         this.pass = pass.trim();
         this.room = room;
@@ -295,7 +301,7 @@ final class TalkinClient {
             if (!access.isVip(from)) {
                 say("عذراً، النشر متاح لأعضاء VIP فقط.");
             } else if (!incoming.equals("نشر") && !incoming.equals("!نشر")) {
-                say(incoming);
+                say(board.publish(from, incoming));
                 listener.onStatus("استلم البوت نص النشر من " + from
                         + " ووضعه للإرسال في الغرفة.", true);
             } else {
@@ -312,6 +318,12 @@ final class TalkinClient {
             }
             pendingPostRequests.put(senderKey, now + 60000L);
             say(from + "، اكتب نص المنشور الآن خلال دقيقة.");
+            return;
+        }
+
+        String postReply = board.handle(from, incoming, access.canManageRoom(from));
+        if (postReply != null) {
+            say(postReply);
             return;
         }
 
