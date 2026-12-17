@@ -53,6 +53,9 @@ final class TalkinClient {
     private long lastFrameNumber = -1L;
     private int closingCode = -1;
     private String closingReason = "";
+    private long lastOutboundAt;
+    private String lastOutboundType = "لا يوجد";
+    private boolean lastOutboundAccepted;
 
     TalkinClient(String user, String pass, String room, String roomPassword,
                  String deviceId, SharedPreferences preferences, Listener listener) {
@@ -85,8 +88,8 @@ final class TalkinClient {
 
     private void sendStatus() {
         if (status.isEmpty()) return;
-        socket.send(ByteString.of(new Proto().put(1, "profile_update").put(2, "status")
-                .put(11, status).bytes()));
+        sendTracked(socket, new Proto().put(1, "profile_update").put(2, "status")
+                .put(11, status).bytes());
         listener.onStatus("تم إرسال طلب تحديث حالة الحساب (بانتظار تأكيد الخادم)", true);
     }
 
@@ -98,7 +101,7 @@ final class TalkinClient {
             stopped = true;
             if (brain != null) brain.stopAnnounce();
             if (socket != null) {
-                socket.send(ByteString.of(new Proto().put(1, "room_leave").put(6, room).bytes()));
+                sendTracked(socket, new Proto().put(1, "room_leave").put(6, room).bytes());
                 socket.close(1000, "stop");
             }
             worker.shutdown();
@@ -148,6 +151,9 @@ final class TalkinClient {
             @Override public void onOpen(final WebSocket ws, Response response) {
                 run(ws, new Runnable() { @Override public void run() {
                     socketOpenedAt = System.currentTimeMillis();
+                    lastOutboundAt = 0L;
+                    lastOutboundType = "لا يوجد";
+                    lastOutboundAccepted = false;
                     lastFrameAt = 0L;
                     lastHeartbeatAt = 0L;
                     lastHeartbeatReplyAt = 0L;
@@ -174,7 +180,10 @@ final class TalkinClient {
                     closingCode = code;
                     closingReason = reason == null ? "" : reason;
                     listener.onStatus("طلب الخادم إغلاق WebSocket: code=" + code
-                            + " reason=" + closingReason, false);
+                            + " reason=" + closingReason
+                            + " | آخر إرسال=" + lastOutboundType
+                            + " | عمره=" + ageSeconds(lastOutboundAt) + "ث"
+                            + " | قُبل بالطابور=" + lastOutboundAccepted, false);
                 } });
                 ws.close(code, reason);
             }
@@ -192,6 +201,25 @@ final class TalkinClient {
         });
     }
 
+    private static long ageSeconds(long timestamp) {
+        return timestamp > 0L ? Math.max(0L, (System.currentTimeMillis() - timestamp) / 1000L) : -1L;
+    }
+
+    /** Records whether OkHttp accepted an outgoing frame for queuing; this is not server delivery. */
+    private void sendTracked(WebSocket ws, byte[] frame) {
+        if (ws == null || frame == null) return;
+        String type = "إطار غير معروف";
+        try {
+            Proto parsed = Proto.parse(frame);
+            if (!parsed.text(1).isEmpty()) type = parsed.text(1);
+            else if (parsed.number(1) >= 0) type = "رقم " + parsed.number(1);
+        } catch (IllegalArgumentException ignored) { }
+        boolean accepted = ws.send(ByteString.of(frame));
+        lastOutboundAt = System.currentTimeMillis();
+        lastOutboundType = type;
+        lastOutboundAccepted = accepted;
+    }
+
     /** Runs on the worker, ignoring callbacks from stopped or replaced sockets. */
     private void run(final WebSocket ws, final Runnable task) {
         if (worker.isShutdown()) return;
@@ -206,6 +234,9 @@ final class TalkinClient {
         long frameAgeSeconds = lastFrameAt > 0L ? (now - lastFrameAt) / 1000L : -1L;
         long heartbeatAgeSeconds = lastHeartbeatAt > 0L ? (now - lastHeartbeatAt) / 1000L : -1L;
         String diagnostic = why + " | مدة الاتصال=" + connectionSeconds + "ث"
+                + " | آخر إرسال=" + lastOutboundType
+                + " | عمر آخر إرسال=" + ageSeconds(lastOutboundAt) + "ث"
+                + " | قُبل بالطابور=" + lastOutboundAccepted
                 + " | آخر إطار=" + lastFrameNumber
                 + " | عمر آخر إطار=" + frameAgeSeconds + "ث"
                 + " | نبضات 99=" + heartbeatCount
@@ -223,8 +254,8 @@ final class TalkinClient {
     private void join() {
         if (joinSent) return;
         joinSent = true;
-        socket.send(ByteString.of(new Proto().put(1, "room_join").put(6, room)
-                .put(9, roomPassword).put(13, 0L).bytes()));
+        sendTracked(socket, new Proto().put(1, "room_join").put(6, room)
+                .put(9, roomPassword).put(13, 0L).bytes());
     }
 
     /** Sends frames one at a time, 1.5 s apart, and drops them if the queue grows too long. */
@@ -236,7 +267,7 @@ final class TalkinClient {
         lastSend = at;
         final WebSocket ws = socket;
         worker.schedule(new Runnable() { @Override public void run() {
-            if (!stopped && ws == socket) ws.send(ByteString.of(frame));
+            if (!stopped && ws == socket) sendTracked(ws, frame);
         } }, at - now, TimeUnit.MILLISECONDS);
     }
 
@@ -471,8 +502,8 @@ final class TalkinClient {
         String[] parts = incoming.trim().split("\\s+");
         if (parts.length == 2 && parts[0].equals("طرد")) {
             String target = parts[1];
-            socket.send(ByteString.of(new Proto().put(1, "room_admin").put(2, "kick")
-                    .put(4, target).put(6, room).put(11, "none").bytes()));
+            sendTracked(socket, new Proto().put(1, "room_admin").put(2, "kick")
+                    .put(4, target).put(6, room).put(11, "none").bytes());
             reply("تم إرسال طلب طرد العضو " + target + " إلى الخادم.");
             return true;
         }
@@ -483,8 +514,8 @@ final class TalkinClient {
                 reply("الرتب المسموحة بهذا الأمر: admin أو member أو none.");
                 return true;
             }
-            socket.send(ByteString.of(new Proto().put(1, "room_admin").put(2, "change_role")
-                    .put(4, target).put(6, room).put(11, role).bytes()));
+            sendTracked(socket, new Proto().put(1, "room_admin").put(2, "change_role")
+                    .put(4, target).put(6, room).put(11, role).bytes());
             reply("تم إرسال طلب تغيير رتبة " + target + " إلى الخادم.");
             return true;
         }
