@@ -51,8 +51,6 @@ public class MainActivity extends Activity {
     private EditText password;
     private EditText room;
     private EditText roomPassword;
-    private EditText multiRooms;
-    private MultiRoomProbe roomProbe;
     private EditText profileStatus, farewellField, dmReplyField, badWordsField, autoRepliesField,
             announceField, announceMinField;
     private EditText welcome;
@@ -198,22 +196,6 @@ public class MainActivity extends Activity {
         roomPassword = makeInput("كلمة مرور الغرفة (اختياري)");
         roomPassword.setText(prefs.getString("roomPassword", ""));
         box.addView(roomPassword);
-
-        box.addView(makeText("اختبار الدخول إلى عدة غرف (اسم كل غرفة في سطر)"));
-        multiRooms = makeInput("أسماء الغرف");
-        multiRooms.setSingleLine(false);
-        multiRooms.setMinLines(5);
-        multiRooms.setMaxLines(15);
-        multiRooms.setGravity(Gravity.TOP | Gravity.RIGHT);
-        multiRooms.setText(prefs.getString("multiRooms",
-                "ملتقى 🥂 العرب\nبيننا ☕ كلام\nترند 🤍 العرب\nسوريا.احلا.شله\nكوكاكولا\nليل 🍁 البنفسج\nبنات_المجرة 🎀\nقصتنا 💔 خلصت\nوناسة 🔥 حب\nحكاوي 💘 لمتنا\n2024\nسوريا الروح\nقهوة ☕ الذكريات ← ❤️\nفيروزيات"));
-        box.addView(multiRooms);
-        Button testRooms = makeButton("بدء اختبار دخول الغرف");
-        box.addView(testRooms);
-        testRooms.setOnClickListener(v -> startMultiRoomProbe());
-        Button stopRoomTest = makeButton("إيقاف اختبار الغرف");
-        box.addView(stopRoomTest);
-        stopRoomTest.setOnClickListener(v -> stopMultiRoomProbe());
 
         Button connect = makeButton("اختبار اتصال الخادم TLS");
         box.addView(connect);
@@ -466,54 +448,6 @@ public class MainActivity extends Activity {
         watchNetwork();
     }
 
-    private void startMultiRoomProbe() {
-        if (client != null) {
-            addLog("أوقف البوت الأساسي أولاً قبل اختبار اتصال الحساب نفسه بالغرف.");
-            return;
-        }
-        String user = username.getText().toString().trim();
-        String pass = password.getText().toString();
-        if (user.isEmpty() || pass.isEmpty()) {
-            addLog("أدخل معرّف البوت وكلمة مروره أولاً.");
-            return;
-        }
-        java.util.LinkedHashSet<String> unique = new java.util.LinkedHashSet<>();
-        for (String line : multiRooms.getText().toString().split("[\\r\n,،]+")) {
-            String name = line.trim();
-            if (!name.isEmpty()) unique.add(name);
-        }
-        if (unique.isEmpty()) {
-            addLog("أدخل اسم غرفة واحدة على الأقل.");
-            return;
-        }
-        if (roomProbe != null) roomProbe.stop();
-        prefs.edit().putString("multiRooms", multiRooms.getText().toString()).apply();
-        String deviceId = android.provider.Settings.Secure.getString(
-                getContentResolver(), android.provider.Settings.Secure.ANDROID_ID);
-        roomProbe = new MultiRoomProbe(user, pass, deviceId,
-                new java.util.ArrayList<>(unique), (text, online) -> {
-            MainActivity a = ui;
-            if (a != null) a.runOnUiThread(() -> {
-                if (a.status != null) {
-                    a.status.setText("● " + text);
-                    a.status.setTextColor(online ? Color.GREEN : Color.RED);
-                }
-                a.addLog(text);
-            });
-        });
-        addLog("بدأ اختبار " + unique.size() + " غرفة على اتصال واحد.");
-        roomProbe.start();
-    }
-
-    private void stopMultiRoomProbe() {
-        if (roomProbe != null) {
-            roomProbe.stop();
-            roomProbe = null;
-        } else {
-            addLog("لا يوجد اختبار غرف يعمل حالياً.");
-        }
-    }
-
     private EditText featureInput(LinearLayout box, String hint, String key, boolean multiline) {
         EditText field = makeInput(hint);
         field.setText(prefs.getString(key, ""));
@@ -593,7 +527,6 @@ public class MainActivity extends Activity {
 
 
     private void stopBot() {
-        stopMultiRoomProbe();
         if (client != null) {
             client.stop();
             client = null;
