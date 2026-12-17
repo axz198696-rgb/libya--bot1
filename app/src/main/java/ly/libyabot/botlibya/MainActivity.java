@@ -28,6 +28,13 @@ import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
+import java.security.KeyStore;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
 
 public class MainActivity extends Activity {
 
@@ -152,7 +159,7 @@ public class MainActivity extends Activity {
 
         password = makeInput("كلمة مرور البوت");
         password.setInputType(129);
-        password.setText(prefs.getString("password", ""));
+        password.setText(loadSavedPassword());
         box.addView(password);
 
         Button save = makeButton("حفظ بيانات الحساب");
@@ -314,6 +321,11 @@ public class MainActivity extends Activity {
         status.setText("● " + text);
         status.setTextColor(online ? Color.GREEN : Color.RED);
         addLog(text);
+        if (text != null && text.startsWith("رفض الخادم الدخول:")) {
+            client = null;
+            unwatchNetwork();
+            stopService(new Intent(this, BotService.class));
+        }
     }
 
     /** Saves a crash trace and shows it on the next launch. */
@@ -382,18 +394,71 @@ public class MainActivity extends Activity {
         Toast.makeText(this, "افتح Talkinchat على الغرفة أولاً", Toast.LENGTH_LONG).show();
     }
 
+    private static final String PASSWORD_KEY_ALIAS = "botlibya_password_key";
+
+    private String encryptPassword(String plain) throws Exception {
+        KeyStore store = KeyStore.getInstance("AndroidKeyStore");
+        store.load(null);
+        SecretKey key;
+        if (store.containsAlias(PASSWORD_KEY_ALIAS)) {
+            key = (SecretKey) store.getKey(PASSWORD_KEY_ALIAS, null);
+        } else {
+            KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+            generator.init(new KeyGenParameterSpec.Builder(PASSWORD_KEY_ALIAS,
+                    KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setRandomizedEncryptionRequired(true).build());
+            key = generator.generateKey();
+        }
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.ENCRYPT_MODE, key);
+        byte[] encrypted = cipher.doFinal(plain.getBytes(StandardCharsets.UTF_8));
+        byte[] iv = cipher.getIV();
+        byte[] packed = new byte[iv.length + encrypted.length];
+        System.arraycopy(iv, 0, packed, 0, iv.length);
+        System.arraycopy(encrypted, 0, packed, iv.length, encrypted.length);
+        return Base64.encodeToString(packed, Base64.NO_WRAP);
+    }
+
+    private String decryptPassword(String encoded) throws Exception {
+        byte[] packed = Base64.decode(encoded, Base64.NO_WRAP);
+        if (packed.length <= 12) throw new IllegalArgumentException("بيانات كلمة المرور غير صالحة");
+        byte[] iv = java.util.Arrays.copyOfRange(packed, 0, 12);
+        byte[] encrypted = java.util.Arrays.copyOfRange(packed, 12, packed.length);
+        KeyStore store = KeyStore.getInstance("AndroidKeyStore");
+        store.load(null);
+        SecretKey key = (SecretKey) store.getKey(PASSWORD_KEY_ALIAS, null);
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, iv));
+        return new String(cipher.doFinal(encrypted), StandardCharsets.UTF_8);
+    }
+
+    private String loadSavedPassword() {
+        String encrypted = prefs.getString("password_secure", null);
+        if (encrypted != null) { try { return decryptPassword(encrypted); } catch (Exception e) { return ""; } }
+        String legacy = prefs.getString("password", "");
+        if (!legacy.isEmpty()) {
+            try { prefs.edit().putString("password_secure", encryptPassword(legacy)).remove("password").apply(); return legacy; }
+            catch (Exception ignored) { return ""; }
+        }
+        return "";
+    }
+
     private void saveSettings() {
 
         String user = username.getText().toString().trim();
         String pass = password.getText().toString();
         String selectedRoom = room.getText().toString().trim();
 
-        prefs.edit()
+        android.content.SharedPreferences.Editor editor = prefs.edit()
             .putString("username", user)
-            .putString("password", pass)
             .putString("room", selectedRoom)
             .putString("roomPassword", roomPassword.getText().toString().trim())
-            .apply();
+            .remove("password");
+        try { editor.putString("password_secure", encryptPassword(pass)); }
+        catch (Exception e) { editor.remove("password_secure"); addLog("تعذر تشفير كلمة المرور؛ لن تُحفظ، لكن يمكن تشغيل البوت بها الآن."); }
+        editor.apply();
 
         addLog("تم حفظ بيانات الحساب على الهاتف.");
 
