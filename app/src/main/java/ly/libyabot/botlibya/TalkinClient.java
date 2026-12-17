@@ -34,6 +34,8 @@ final class TalkinClient {
     private String status = "";
     private final java.util.Set<Long> seen = new java.util.HashSet<>();
     private final java.util.LinkedHashMap<String, Long> recentWelcomes = new java.util.LinkedHashMap<>();
+    // Member-specific, one-minute window for the two-message publish command.
+    private final java.util.Map<String, Long> pendingPostRequests = new java.util.HashMap<>();
     private boolean roomJoined;
     private int delay = 2;
     private long lastSend;
@@ -241,7 +243,31 @@ final class TalkinClient {
                             say(BotEngine.getWelcomeMessage(from));
                         }
                     } else if (type.equals("text")) {
-                        say(BotEngine.processCommand(e.text(6)));
+                        String incoming = e.text(6) == null ? "" : e.text(6).trim();
+                        String senderKey = from.toLowerCase(java.util.Locale.ROOT);
+                        long now = System.currentTimeMillis();
+                        Long pendingUntil = pendingPostRequests.get(senderKey);
+
+                        if (pendingUntil != null && pendingUntil >= now) {
+                            pendingPostRequests.remove(senderKey);
+                            if (!incoming.isEmpty() && !incoming.equals("نشر")) {
+                                // Publish exactly the text supplied by the same member.
+                                say(incoming);
+                                listener.onStatus("استلم البوت نص النشر من " + from
+                                        + " ووضعه للإرسال في الغرفة.", true);
+                            } else {
+                                say("لم يتم نشر نص فارغ. اكتب «نشر» للبدء من جديد.");
+                            }
+                        } else {
+                            pendingPostRequests.remove(senderKey);
+                            if (incoming.equals("نشر") || incoming.equals("!نشر")) {
+                                pendingPostRequests.put(senderKey, now + 60000L);
+                                say(from + "، اكتب نص المنشور الآن خلال دقيقة.");
+                            } else {
+                                String commandReply = BotEngine.processCommand(incoming);
+                                if (commandReply != null && !commandReply.isEmpty()) say(commandReply);
+                            }
+                        }
                     }
                 }
             }
