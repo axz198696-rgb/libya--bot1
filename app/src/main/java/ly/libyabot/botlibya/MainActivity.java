@@ -440,7 +440,7 @@ public class MainActivity extends Activity {
         String legacy = prefs.getString("password", "");
         if (!legacy.isEmpty()) {
             try { prefs.edit().putString("password_secure", encryptPassword(legacy)).remove("password").apply(); return legacy; }
-            catch (Exception ignored) { return ""; }
+            catch (Exception ignored) { prefs.edit().remove("password").apply(); return ""; }
         }
         return "";
     }
