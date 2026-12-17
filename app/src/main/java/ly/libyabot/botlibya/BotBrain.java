@@ -67,6 +67,7 @@ final class BotBrain {
     private final String self;
     private final Config cfg;
     private final Random rnd = new Random();
+    private final Map<String, String> members = new LinkedHashMap<>();
     private final Map<String, Integer> points = new HashMap<>();
     private final Map<String, Integer> strikes = new HashMap<>();
     private final Map<String, Long> cooldown = new HashMap<>();
@@ -104,10 +105,26 @@ final class BotBrain {
         if (t.startsWith("!")) return command(from, admin, t);
         if (secret > 0 && t.matches("\\d{1,3}")) { guess(from, Integer.parseInt(t)); return true; }
         if (quiz >= 0 && checkQuiz(from, t)) return true;
+        remember(from);
+        if (funGame(from, t)) return true;
         return autoReply(from, t);
     }
 
+    // ---- room members (for the "who is your match" games) ----
+
+    void setMembers(List<String> names) {
+        for (String n : names) remember(n);
+    }
+
+    void onJoin(String name) { remember(name); }
+
+    private void remember(String name) {
+        if (name != null && !name.isEmpty() && !name.equalsIgnoreCase(self))
+            members.put(name.toLowerCase(Locale.ROOT), name);
+    }
+
     void onLeave(String name) {
+        members.remove(name.toLowerCase(Locale.ROOT));
         if (!cfg.farewell.trim().isEmpty()) out.room(cfg.farewell.replace("{name}", name));
     }
 
@@ -253,6 +270,76 @@ final class BotBrain {
         } else {
             out.room(n < secret ? "⬆️ الرقم أكبر من " + n : "⬇️ الرقم أصغر من " + n);
         }
+    }
+
+    // ---- fun: match percentages and titles ----
+
+    // triggers | what is searched for | percentage label | decoration
+    private static final String[][] PAIRS = {
+        {"حبيبي|حبيبتي", "حبيبك", "نسبة حبكم", "❤️"},
+        {"عشيقي|عشيقتي", "عشيقك", "نسبة عشقكم", "💘"},
+        {"خطيبي|خطيبتي", "خطيبك", "نسبة توافقكم", "💍"},
+        {"زوجي|زوجتي", "شريك حياتك", "نسبة التفاهم", "💑"},
+        {"نصيبي", "نصيبك", "نسبة التوافق", "🍀"},
+        {"توأمي|توأم روحي", "توأم روحك", "نسبة التشابه", "✨"},
+        {"صديقي|صاحبي|صديقتي", "صديقك المفضل", "نسبة الصداقة", "🤝"},
+        {"عدوي", "عدوك اللدود", "نسبة العداء", "⚔️"},
+        {"معجبي|كريشي", "معجبك السري", "نسبة الإعجاب", "😍"},
+    };
+    // trigger | label | minimum percentage | decoration
+    private static final String[][] SELF = {
+        {"ذكائي", "نسبة ذكائك", "30", "🧠"},
+        {"جمالي", "نسبة جمالك", "60", "🌟"},
+        {"حظي", "نسبة حظك", "10", "🍀"},
+        {"قوتي", "نسبة قوتك", "20", "💪"},
+    };
+    private static final String[] TITLES = {
+        "الدكتور", "المهندس", "الغبي", "الذكي", "الأسطورة", "الشاطر", "النعسان", "الجائع", "المشاغب",
+        "الفنان", "الطباخ", "القائد", "البطل", "الحكيم", "الظريف", "الهادي", "الكسول", "المجنون",
+        "الطيار", "الملك", "الشيخ", "الأستاذ", "المحامي", "اللاعب", "الشاعر", "الكابتن",
+    };
+    private static final String[] ME_INTRO = {"حسب فحص البوت أنت", "نتيجة التحليل: أنت", "بعد الدراسة العميقة أنت"};
+
+    private boolean funGame(String from, String t) {
+        String key = norm(t).replaceAll("[!.؟?،,~\\s]+$", "");
+        if (key.isEmpty() || key.length() > 20) return false;
+        if (key.equals("انا")) {
+            if (!cool("fun:" + from + ":me", 8000L)) return true;
+            String line = "✦━━━━🎭━━━━✦";
+            out.room(line + "\n" + from + "\n" + pick(ME_INTRO) + "\n《 " + pick(TITLES) + " 》\n" + line);
+            return true;
+        }
+        for (String[] s : SELF) {
+            if (!key.equals(norm(s[0]))) continue;
+            if (!cool("fun:" + from + ":" + key, 8000L)) return true;
+            int min = Integer.parseInt(s[2]);
+            int n = min + rnd.nextInt(101 - min);
+            String line = "✦━━━━" + s[3] + "━━━━✦";
+            out.room(line + "\n" + from + "\n" + s[1] + " 〈 " + n + "% 〉\n" + bar(n) + "\n" + line);
+            return true;
+        }
+        for (String[] p : PAIRS) {
+            boolean hit = false;
+            for (String x : p[0].split("\\|")) if (norm(x).equals(key)) hit = true;
+            if (!hit) continue;
+            if (!cool("fun:" + from + ":" + p[1], 8000L)) return true;
+            List<String> others = new ArrayList<>();
+            for (String m : members.values()) if (!m.equalsIgnoreCase(from)) others.add(m);
+            if (others.isEmpty()) { out.room("👀 " + from + "، لا يوجد أحد غيرك في الغرفة الآن"); return true; }
+            int n = 1 + rnd.nextInt(100);
+            String line = "✦━━━━" + p[3] + "━━━━✦";
+            out.room(line + "\n" + from + "\nجارِ البحث عن " + p[1] + " ...\n" + p[1] + " هو\n《 "
+                    + others.get(rnd.nextInt(others.size())) + " 》\n" + p[2] + " 〈 " + n + "% 〉\n" + bar(n) + "\n" + line);
+            return true;
+        }
+        return false;
+    }
+
+    private static String bar(int n) {
+        int f = Math.round(n / 10f);
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 10; i++) sb.append(i < f ? "▰" : "▱");
+        return sb.append(' ').append(n).append('%').toString();
     }
 
     // ---- points ----

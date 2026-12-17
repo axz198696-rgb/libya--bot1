@@ -412,10 +412,12 @@ final class TalkinClient {
                 } else if (type.equals("you_joined") || type.equals("you_rejoined")) {
                     delay = 2;
                     roomJoined = true;
+                    if (brain != null) brain.setMembers(e.texts(40));
                     if (brain != null) brain.startAnnounce();
                     listener.onStatus("البوت داخل الغرفة: " + room, true);
                 } else if (roomJoined && !from.equalsIgnoreCase(user) && room.equalsIgnoreCase(e.text(13))) {
                     if (type.equals("user_joined") || type.equals("joined")) {
+                        if (brain != null) brain.onJoin(from);
                         long now = System.currentTimeMillis();
                         String welcomeKey = from.toLowerCase(java.util.Locale.ROOT);
                         Long previous = recentWelcomes.get(welcomeKey);
