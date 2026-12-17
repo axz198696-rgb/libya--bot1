@@ -31,6 +31,9 @@ final class MultiRoomProbe {
     private WebSocket socket;
     private volatile boolean stopped;
     private int nextRoom;
+    private String pendingRoom;
+    private boolean loginReady;
+    private boolean joinWaiting;
 
     MultiRoomProbe(String user, String pass, String deviceId, List<String> rooms, Listener listener) {
         this.user = user;
@@ -80,8 +83,14 @@ final class MultiRoomProbe {
         socket = http.newWebSocket(request, new WebSocketListener() {
             @Override public void onOpen(WebSocket ws, Response response) {
                 runOnWorker(() -> {
-                    log("اتصال WebSocket ناجح؛ بدء دخول " + rooms.size() + " غرفة بالتتابع.", true);
-                    scheduleNextJoin();
+                    log("اتصال WebSocket ناجح؛ انتظار تأكيد تسجيل الدخول...", true);
+                    worker.schedule(() -> {
+                        if (!stopped && !loginReady) {
+                            loginReady = true;
+                            log("لم يصل إطار تأكيد الدخول؛ نجرب متابعة المصادقة الاحتياطية.", false);
+                            scheduleNextJoin();
+                        }
+                    }, 3, TimeUnit.SECONDS);
                 });
             }
             @Override public void onMessage(WebSocket ws, ByteString frame) {
@@ -98,16 +107,35 @@ final class MultiRoomProbe {
     }
 
     private void scheduleNextJoin() {
-        if (stopped || socket == null) return;
+        if (stopped || socket == null || !loginReady || joinWaiting) return;
         if (nextRoom >= rooms.size()) {
-            log("اكتمل إرسال طلبات الدخول. ناجح: " + joined.size() + "، غير مؤكد/فاشل: " + failed.size(), true);
+            log("انتهى فحص الغرف. دخول مؤكد: " + joined.size() + "، رفض/غير مؤكد: "
+                    + failed.size() + " من أصل " + rooms.size(), true);
             return;
         }
         String name = rooms.get(nextRoom++);
-        socket.send(ByteString.of(new Proto().put(1, "room_join").put(6, name)
+        pendingRoom = name;
+        joinWaiting = true;
+        boolean queued = socket.send(ByteString.of(new Proto().put(1, "room_join").put(6, name)
                 .put(9, "").put(13, 0L).bytes()));
-        log("أُرسل طلب دخول الغرفة: " + name, true);
-        worker.schedule(this::scheduleNextJoin, 1800, TimeUnit.MILLISECONDS);
+        if (!queued) {
+            failed.add(name);
+            log("تعذر إرسال طلب دخول: " + name, false);
+            pendingRoom = null;
+            joinWaiting = false;
+            worker.schedule(this::scheduleNextJoin, 1200, TimeUnit.MILLISECONDS);
+            return;
+        }
+        log("أُرسل طلب دخول، ننتظر رد الخادم: " + name, true);
+        worker.schedule(() -> {
+            if (!stopped && joinWaiting && name.equals(pendingRoom)) {
+                failed.add(name);
+                pendingRoom = null;
+                joinWaiting = false;
+                log("لم يصل رد دخول مؤكد خلال المهلة: " + name, false);
+                scheduleNextJoin();
+            }
+        }, 10, TimeUnit.SECONDS);
     }
 
     private void handle(byte[] bytes) {
@@ -117,18 +145,42 @@ final class MultiRoomProbe {
                 if (socket != null) socket.send(ByteString.of(new Proto().put(1, "ok").bytes()));
                 return;
             }
+            // Match the production client handshake: wait for the server login-ready frame.
+            if (frame.number(1) == 16) {
+                if (!loginReady) {
+                    loginReady = true;
+                    log("أكد الخادم تسجيل الدخول؛ بدء دخول الغرف بالتتابع.", true);
+                    scheduleNextJoin();
+                }
+                return;
+            }
             if (frame.number(1) == 6 && frame.has(10)) {
                 Proto event = Proto.parse(frame.raw(10));
                 String type = event.text(1);
-                String room = event.text(13);
+                String eventRoom = event.text(13);
+                String target = eventRoom.isEmpty() ? pendingRoom : eventRoom;
                 if (type.equals("you_joined") || type.equals("you_rejoined")) {
-                    if (room.isEmpty() && nextRoom > 0) room = rooms.get(Math.min(nextRoom - 1, rooms.size() - 1));
-                    if (joined.add(room)) log("نجح دخول الغرفة: " + room, true);
+                    if (target != null && !target.isEmpty()) {
+                        joined.add(target);
+                        log("أكد الخادم دخول الغرفة: " + target, true);
+                    } else {
+                        log("وصل تأكيد دخول غرفة لكن اسمها غير موجود في الحدث.", false);
+                    }
+                    if (pendingRoom != null && (eventRoom.isEmpty() || pendingRoom.equals(eventRoom))) {
+                        pendingRoom = null;
+                        joinWaiting = false;
+                        worker.schedule(this::scheduleNextJoin, 1200, TimeUnit.MILLISECONDS);
+                    }
                 } else if (type.startsWith("room_") && !type.equals("room_message")) {
                     String reason = type;
-                    String target = room;
-                    if (target.isEmpty() && nextRoom > 0) target = rooms.get(Math.min(nextRoom - 1, rooms.size() - 1));
-                    if (failed.add(target)) log("تعذر دخول " + target + ": " + reason, false);
+                    if (target == null) target = "(اسم غير محدد)";
+                    failed.add(target);
+                    log("رفض/تعذر دخول " + target + ": " + reason, false);
+                    if (pendingRoom != null && (eventRoom.isEmpty() || pendingRoom.equals(eventRoom))) {
+                        pendingRoom = null;
+                        joinWaiting = false;
+                        worker.schedule(this::scheduleNextJoin, 1200, TimeUnit.MILLISECONDS);
+                    }
                 }
             }
         } catch (RuntimeException e) {
