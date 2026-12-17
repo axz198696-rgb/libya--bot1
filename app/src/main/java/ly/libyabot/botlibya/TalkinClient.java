@@ -22,7 +22,7 @@ final class TalkinClient {
     private static String orZero(String v) { return v.isEmpty() ? "0" : v; }
 
     private final OkHttpClient http = new OkHttpClient.Builder()
-            .pingInterval(15, TimeUnit.SECONDS).build();
+            .pingInterval(0, TimeUnit.SECONDS) // test: no WebSocket pings.build();
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
     private final String user, pass, room, roomPassword, deviceId;
     private final Listener listener;
@@ -94,6 +94,7 @@ final class TalkinClient {
     private void open(Proto auth) {
         // Same rule as the official app: the server port counts only when method is exactly "n".
         String port = "n".equals(auth.text(8)) ? auth.text(7) : "5333";
+        listener.onStatus("اختبار: بدون Ping", true);
         listener.onStatus("المنفذ " + port + " | method=[" + auth.text(8) + "] server=[" + auth.text(7)
                 + "] ping_timer=" + auth.number(9) + " ack_room=" + auth.number(10), true);
         String token = orZero(auth.text(5)) + "@" + deviceId + "@" + MODEL + "@android@"
