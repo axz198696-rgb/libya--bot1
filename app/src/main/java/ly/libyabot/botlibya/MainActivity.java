@@ -39,6 +39,11 @@ import android.security.keystore.KeyProperties;
 public class MainActivity extends Activity {
 
     private LinearLayout box;
+    private ScrollView mainScroll;
+    private View accountAnchor;
+    private View welcomeAnchor;
+    private View publishAnchor;
+    private View logAnchor;
     private TextView status;
     private TextView log;
 
@@ -119,15 +124,15 @@ public class MainActivity extends Activity {
 
         prefs = getSharedPreferences("BOT_SETTINGS", MODE_PRIVATE);
 
-        ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(black);
+        mainScroll = new ScrollView(this);
+        mainScroll.setBackgroundColor(black);
 
         box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(22, 28, 22, 25);
 
-        scroll.addView(box);
-        setContentView(scroll);
+        mainScroll.addView(box);
+        setContentView(mainScroll);
 
         TextView title = new TextView(this);
         title.setText("BOT-LIBYA");
@@ -151,7 +156,21 @@ public class MainActivity extends Activity {
 
         addSpace();
 
-        box.addView(makeText("بيانات حساب البوت"));
+        TextView dashboardTitle = makeText("لوحة التحكم الرئيسية");
+        dashboardTitle.setTextSize(21);
+        dashboardTitle.setTypeface(null, Typeface.BOLD);
+        dashboardTitle.setGravity(Gravity.CENTER);
+        box.addView(dashboardTitle);
+        TextView dashboardHint = makeText("اختر القسم للانتقال مباشرة إلى أدواته");
+        dashboardHint.setTextColor(Color.LTGRAY);
+        dashboardHint.setTextSize(13);
+        dashboardHint.setGravity(Gravity.CENTER);
+        box.addView(dashboardHint);
+        addDashboardNavigation();
+
+        accountAnchor = addSectionAnchor();
+        box.addView(makeText("الحساب والاتصال بالغرفة"));
+
 
         username = makeInput("معرّف البوت");
         username.setText(prefs.getString("username", ""));
@@ -205,9 +224,10 @@ public class MainActivity extends Activity {
             addLog("تم طلب قطع اتصال WebSocket.");
         });
 
+        welcomeAnchor = addSectionAnchor();
         addSpace();
+        box.addView(makeText("الترحيب وحالة الحساب"));
 
-        box.addView(makeText("إعدادات الترحيب"));
 
         welcome = makeInput("رسالة الترحيب");
         welcome.setText(
@@ -261,9 +281,10 @@ public class MainActivity extends Activity {
             addLog("تم حفظ إعدادات الترحيب محلياً.");
         });
 
+        publishAnchor = addSectionAnchor();
         addSpace();
+        box.addView(makeText("النشر النصي في الغرفة الحالية"));
 
-        box.addView(makeText("نشر منشور نصي في الغرفة الحالية"));
         EditText roomPost = new EditText(this);
         roomPost.setHint("اكتب المنشور الذي تريد إرساله إلى أعضاء الغرفة...");
         roomPost.setHintTextColor(Color.GRAY);
@@ -292,9 +313,10 @@ public class MainActivity extends Activity {
             }
         });
 
+        logAnchor = addSectionAnchor();
         addSpace();
-
         box.addView(makeText("سجل النشاط"));
+
 
         log = new TextView(this);
         log.setTextColor(gold);
@@ -312,6 +334,59 @@ public class MainActivity extends Activity {
             registerReceiver(screenTextReceiver, screenTextFilter);
         }
         addLog("مستقبل نص شاشة Talkinchat جاهز.");
+    }
+
+
+    /** Adds a compact dashboard navigation row without changing the existing controls. */
+    private void addDashboardNavigation() {
+        addNavigationRow("الحساب والاتصال", accountAnchorTarget(), "الترحيب والحالة", welcomeAnchorTarget());
+        addNavigationRow("النشر النصي", publishAnchorTarget(), "سجل النشاط", logAnchorTarget());
+    }
+
+    private View accountAnchorTarget() { return accountAnchor; }
+    private View welcomeAnchorTarget() { return welcomeAnchor; }
+    private View publishAnchorTarget() { return publishAnchor; }
+    private View logAnchorTarget() { return logAnchor; }
+
+    private void addNavigationRow(String firstLabel, View firstTarget,
+                                  String secondLabel, View secondTarget) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, -2);
+        rowParams.setMargins(0, 2, 0, 2);
+        box.addView(row, rowParams);
+        row.addView(makeNavigationButton(firstLabel, firstTarget),
+                new LinearLayout.LayoutParams(0, -2, 1f));
+        View gap = new View(this);
+        row.addView(gap, new LinearLayout.LayoutParams(8, 1));
+        row.addView(makeNavigationButton(secondLabel, secondTarget),
+                new LinearLayout.LayoutParams(0, -2, 1f));
+    }
+
+    private Button makeNavigationButton(String label, View target) {
+        Button button = new Button(this);
+        button.setText(label);
+        button.setTextColor(gold);
+        button.setTextSize(13);
+        button.setAllCaps(false);
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(Color.rgb(28, 28, 28));
+        shape.setCornerRadius(16);
+        shape.setStroke(1, gold);
+        button.setBackground(shape);
+        button.setOnClickListener(v -> {
+            if (target != null && mainScroll != null) {
+                mainScroll.post(() -> mainScroll.smoothScrollTo(0, target.getTop()));
+            }
+        });
+        return button;
+    }
+
+    private View addSectionAnchor() {
+        View anchor = new View(this);
+        box.addView(anchor, new LinearLayout.LayoutParams(1, 1));
+        return anchor;
     }
 
     private void startBot() {
