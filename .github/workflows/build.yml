@@ -3,6 +3,8 @@ name: Build BOT-LIBYA APK
 on:
   workflow_dispatch:
   push:
+    branches: [ "main", "feature/recovered-talkinchat-auth-flow" ]
+  pull_request:
     branches: [ "main" ]
 
 jobs:
