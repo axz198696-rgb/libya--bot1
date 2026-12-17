@@ -44,6 +44,45 @@ public class MainActivity extends Activity {
     private CheckBox autoWelcome;
     private static TalkinClient client;
     private static MainActivity ui;
+    private android.net.ConnectivityManager.NetworkCallback netCallback;
+    private String lastNet = "";
+
+    /** Logs network changes, to tell apart a network drop from a server disconnect. */
+    private void watchNetwork() {
+        final android.net.ConnectivityManager cm =
+                (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+        unwatchNetwork();
+        netCallback = new android.net.ConnectivityManager.NetworkCallback() {
+            @Override public void onAvailable(android.net.Network n) { note("الشبكة متاحة #" + n); }
+            @Override public void onLost(android.net.Network n) { note("الشبكة فُقدت #" + n); }
+            @Override public void onCapabilitiesChanged(android.net.Network n,
+                                                       android.net.NetworkCapabilities c) {
+                String type = c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ? "Wi-Fi"
+                        : c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) ? "بيانات"
+                        : c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) ? "VPN" : "أخرى";
+                String now = "#" + n + " " + type;
+                if (!now.equals(lastNet)) { lastNet = now; note("الشبكة: " + now); }
+            }
+        };
+        try {
+            cm.registerNetworkCallback(new android.net.NetworkRequest.Builder()
+                    .addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), netCallback);
+        } catch (Exception e) { netCallback = null; }
+    }
+
+    private void unwatchNetwork() {
+        if (netCallback == null) return;
+        try {
+            ((android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE))
+                    .unregisterNetworkCallback(netCallback);
+        } catch (Exception ignored) { }
+        netCallback = null;
+    }
+
+    private void note(String text) {
+        MainActivity a = ui;
+        if (a != null) a.runOnUiThread(() -> a.addLog(text));
+    }
 
     private final int gold = Color.rgb(218, 170, 55);
     private final int black = Color.rgb(10, 10, 10);
@@ -253,6 +292,7 @@ public class MainActivity extends Activity {
             if (a != null) a.runOnUiThread(() -> a.show(text, online));
         });
         client.start();
+        watchNetwork();
     }
 
     private void show(String text, boolean online) {
@@ -292,6 +332,7 @@ public class MainActivity extends Activity {
             client.stop();
             client = null;
         }
+        unwatchNetwork();
         stopService(new android.content.Intent(this, BotService.class));
     }
 
