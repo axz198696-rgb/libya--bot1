@@ -22,13 +22,16 @@ final class TalkinClient {
     private static String orZero(String v) { return v.isEmpty() ? "0" : v; }
 
     private final OkHttpClient http = new OkHttpClient.Builder()
-            .pingInterval(0, TimeUnit.SECONDS).build();
+            .pingInterval(0, TimeUnit.SECONDS) // pings made the server drop the connection
+            .build();
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
     private final String user, pass, room, roomPassword, deviceId;
     private final Listener listener;
     private WebSocket socket;
     private boolean stopped;
     private boolean joinSent;
+    private boolean loggedIn;
+    private String status = "";
     private final java.util.Set<Long> seen = new java.util.HashSet<>();
     private int delay = 2;
     private long lastSend;
@@ -46,6 +49,22 @@ final class TalkinClient {
     private final Runnable connectTask = new Runnable() {
         @Override public void run() { connect(); }
     };
+
+    /** Sets the profile status text of the bot account (applied now if logged in, else on login). */
+    void setStatus(final String text) {
+        if (worker.isShutdown()) return;
+        worker.execute(new Runnable() { @Override public void run() {
+            status = text == null ? "" : text.trim();
+            if (loggedIn && socket != null) sendStatus();
+        } });
+    }
+
+    private void sendStatus() {
+        if (status.isEmpty()) return;
+        socket.send(ByteString.of(new Proto().put(1, "profile_update").put(2, "status")
+                .put(11, status).bytes()));
+        listener.onStatus("تم إرسال حالة الحساب", true);
+    }
 
     void start() { worker.execute(connectTask); }
 
@@ -94,7 +113,6 @@ final class TalkinClient {
     private void open(Proto auth) {
         // Same rule as the official app: the server port counts only when method is exactly "n".
         String port = "n".equals(auth.text(8)) ? auth.text(7) : "5333";
-        listener.onStatus("اختبار: بدون Ping", true);
         listener.onStatus("المنفذ " + port + " | method=[" + auth.text(8) + "] server=[" + auth.text(7)
                 + "] ping_timer=" + auth.number(9) + " ack_room=" + auth.number(10), true);
         String token = orZero(auth.text(5)) + "@" + deviceId + "@" + MODEL + "@android@"
@@ -107,6 +125,7 @@ final class TalkinClient {
                 run(ws, new Runnable() { @Override public void run() {
                     listener.onStatus("متصل، جاري دخول الغرفة...", true);
                     joinSent = false;
+                    loggedIn = false;
                     seen.clear();
                     // Fallback if no login-success frame arrives.
                     worker.schedule(new Runnable() { @Override public void run() {
@@ -178,7 +197,9 @@ final class TalkinClient {
                 return;
             }
             if (f.number(1) == 16) {
+                loggedIn = true;
                 join();
+                sendStatus();
             } else if (f.number(1) == 6 && f.has(10)) {
                 Proto e = Proto.parse(f.raw(10));
                 String type = e.text(1);

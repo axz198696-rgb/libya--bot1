@@ -39,6 +39,7 @@ public class MainActivity extends Activity {
     private EditText password;
     private EditText room;
     private EditText roomPassword;
+    private EditText profileStatus;
     private EditText welcome;
 
     private CheckBox autoWelcome;
@@ -219,6 +220,19 @@ public class MainActivity extends Activity {
         );
         box.addView(autoWelcome);
 
+        box.addView(makeText("حالة حساب البوت (تظهر في ملفه الشخصي)"));
+        profileStatus = makeInput("اكتب الحالة هنا");
+        profileStatus.setText(prefs.getString("profileStatus", ""));
+        box.addView(profileStatus);
+        Button saveStatus = makeButton("تحديث حالة الحساب");
+        box.addView(saveStatus);
+        saveStatus.setOnClickListener(v -> {
+            String text = profileStatus.getText().toString().trim();
+            prefs.edit().putString("profileStatus", text).apply();
+            if (client != null) client.setStatus(text);
+            else addLog("حُفظت الحالة، وتُرسل عند تشغيل البوت.");
+        });
+
         Button startBot = makeButton("تشغيل البوت");
         box.addView(startBot);
         startBot.setOnClickListener(v -> startBot());
@@ -291,6 +305,7 @@ public class MainActivity extends Activity {
             MainActivity a = ui;
             if (a != null) a.runOnUiThread(() -> a.show(text, online));
         });
+        client.setStatus(profileStatus.getText().toString());
         client.start();
         watchNetwork();
     }
