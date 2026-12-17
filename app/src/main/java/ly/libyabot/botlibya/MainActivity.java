@@ -339,7 +339,7 @@ public class MainActivity extends Activity {
         else startService(service);
 
         client = new TalkinClient(user, pass, selectedRoom,
-                roomPassword.getText().toString().trim(), deviceId, (text, online) -> {
+                roomPassword.getText().toString().trim(), deviceId, prefs, (text, online) -> {
             MainActivity a = ui;
             if (a != null) a.runOnUiThread(() -> a.show(text, online));
         });
