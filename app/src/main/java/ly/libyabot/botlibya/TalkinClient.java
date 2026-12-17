@@ -44,6 +44,13 @@ final class TalkinClient {
     private boolean roomJoined;
     private int delay = 2;
     private long lastSend;
+    // Connection diagnostics: timestamps are updated only on the worker thread.
+    private long socketOpenedAt;
+    private long lastFrameAt;
+    private long lastHeartbeatAt;
+    private long heartbeatCount;
+    private long lastHeartbeatReplyAt;
+    private long lastFrameNumber = -1L;
 
     TalkinClient(String user, String pass, String room, String roomPassword,
                  String deviceId, SharedPreferences preferences, Listener listener) {
@@ -138,6 +145,12 @@ final class TalkinClient {
         socket = http.newWebSocket(request.build(), new WebSocketListener() {
             @Override public void onOpen(final WebSocket ws, Response response) {
                 run(ws, new Runnable() { @Override public void run() {
+                    socketOpenedAt = System.currentTimeMillis();
+                    lastFrameAt = 0L;
+                    lastHeartbeatAt = 0L;
+                    lastHeartbeatReplyAt = 0L;
+                    heartbeatCount = 0L;
+                    lastFrameNumber = -1L;
                     listener.onStatus("اتصال الخادم قائم، جاري دخول الغرفة...", false);
                     roomJoined = false;
                     joinSent = false;
@@ -171,10 +184,20 @@ final class TalkinClient {
 
     private void retry(String why) {
         if (stopped) return;
+        long now = System.currentTimeMillis();
+        long connectionSeconds = socketOpenedAt > 0L ? (now - socketOpenedAt) / 1000L : -1L;
+        long frameAgeSeconds = lastFrameAt > 0L ? (now - lastFrameAt) / 1000L : -1L;
+        long heartbeatAgeSeconds = lastHeartbeatAt > 0L ? (now - lastHeartbeatAt) / 1000L : -1L;
+        String diagnostic = why + " | مدة الاتصال=" + connectionSeconds + "ث"
+                + " | آخر إطار=" + lastFrameNumber
+                + " | عمر آخر إطار=" + frameAgeSeconds + "ث"
+                + " | نبضات 99=" + heartbeatCount
+                + " | عمر آخر نبضة=" + heartbeatAgeSeconds + "ث"
+                + " | رد آخر نبضة=" + (lastHeartbeatReplyAt > 0L ? "أُرسل" : "لا يوجد");
         socket = null;
         roomJoined = false;
         if (brain != null) brain.stopAnnounce();
-        listener.onStatus("انقطع: " + why + " — إعادة المحاولة بعد " + delay + " ث", false);
+        listener.onStatus("انقطع: " + diagnostic + " — إعادة المحاولة بعد " + delay + " ث", false);
         worker.schedule(connectTask, delay, TimeUnit.SECONDS);
         delay = Math.min(delay * 2, 60);
     }
@@ -454,10 +477,19 @@ final class TalkinClient {
     private void handle(byte[] frame) {
         try {
             Proto f = Proto.parse(frame);
+            long now = System.currentTimeMillis();
+            lastFrameAt = now;
+            lastFrameNumber = f.number(1);
             if (seen.add(f.number(1))) listener.onStatus("إطار من الخادم رقم " + f.number(1), true);
             if (f.number(1) == 99) {
-                // Server heartbeat: the official app answers with an "ok" frame.
-                socket.send(ByteString.of(new Proto().put(1, "ok").bytes()));
+                // Record each protocol heartbeat and whether OkHttp accepted our reply.
+                heartbeatCount++;
+                lastHeartbeatAt = now;
+                boolean queued = socket != null
+                        && socket.send(ByteString.of(new Proto().put(1, "ok").bytes()));
+                if (queued) lastHeartbeatReplyAt = System.currentTimeMillis();
+                listener.onStatus("نبضة الخادم 99 #" + heartbeatCount
+                        + "؛ رد ok " + (queued ? "أُرسل" : "لم يُقبل للإرسال"), true);
                 return;
             }
             if (f.number(1) == 16) {
