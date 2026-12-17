@@ -542,7 +542,6 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        stopMultiRoomProbe();
         if (ui == this) ui = null;
         if (talkinchatConnection != null) {
             talkinchatConnection.shutdown();
