@@ -500,14 +500,11 @@ final class TalkinClient {
             lastFrameNumber = f.number(1);
             if (seen.add(f.number(1))) listener.onStatus("إطار من الخادم رقم " + f.number(1), true);
             if (f.number(1) == 99) {
-                // Record each protocol heartbeat and whether OkHttp accepted our reply.
+                // Test mode: record server heartbeats but do not send the protocol "ok" reply.
                 heartbeatCount++;
                 lastHeartbeatAt = now;
-                boolean queued = socket != null
-                        && socket.send(ByteString.of(new Proto().put(1, "ok").bytes()));
-                if (queued) lastHeartbeatReplyAt = System.currentTimeMillis();
                 listener.onStatus("نبضة الخادم 99 #" + heartbeatCount
-                        + "؛ رد ok " + (queued ? "أُرسل" : "لم يُقبل للإرسال"), true);
+                        + "؛ تم تعطيل رد ok في هذا الاختبار", true);
                 return;
             }
             if (f.number(1) == 16) {
