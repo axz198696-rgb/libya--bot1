@@ -32,7 +32,8 @@ final class TalkinClient {
     private boolean joinSent;
     private boolean loggedIn;
     private String status = "";
-    private final java.util.LinkedHashSet<Long> seen = new java.util.LinkedHashSet<>();
+    private final java.util.Set<Long> seen = new java.util.HashSet<>();
+    private final java.util.LinkedHashMap<String, Long> recentWelcomes = new java.util.LinkedHashMap<>();
     private boolean roomJoined;
     private int delay = 2;
     private long lastSend;
@@ -192,14 +193,7 @@ final class TalkinClient {
     private void handle(byte[] frame) {
         try {
             Proto f = Proto.parse(frame);
-            long frameId = f.number(1);
-            if (frameId > 0) {
-                if (!seen.add(frameId)) return;
-                if (seen.size() > 512) {
-                    java.util.Iterator<Long> it = seen.iterator();
-                    if (it.hasNext()) { it.next(); it.remove(); }
-                }
-            }
+            if (seen.add(f.number(1))) listener.onStatus("إطار من الخادم رقم " + f.number(1), true);
             if (f.number(1) == 99) {
                 // Server heartbeat: the official app answers with an "ok" frame.
                 socket.send(ByteString.of(new Proto().put(1, "ok").bytes()));
@@ -223,7 +217,17 @@ final class TalkinClient {
                     listener.onStatus("البوت داخل الغرفة: " + room, true);
                 } else if (roomJoined && !from.equalsIgnoreCase(user) && room.equalsIgnoreCase(e.text(13))) {
                     if (type.equals("user_joined") || type.equals("joined")) {
-                        say(BotEngine.getWelcomeMessage(from));
+                        long now = System.currentTimeMillis();
+                        String welcomeKey = from.toLowerCase(java.util.Locale.ROOT);
+                        Long previous = recentWelcomes.get(welcomeKey);
+                        if (previous == null || now - previous > 10000) {
+                            recentWelcomes.put(welcomeKey, now);
+                            if (recentWelcomes.size() > 256) {
+                                java.util.Iterator<String> it = recentWelcomes.keySet().iterator();
+                                if (it.hasNext()) { it.next(); it.remove(); }
+                            }
+                            say(BotEngine.getWelcomeMessage(from));
+                        }
                     } else if (type.equals("text")) {
                         say(BotEngine.processCommand(e.text(6)));
                     }
