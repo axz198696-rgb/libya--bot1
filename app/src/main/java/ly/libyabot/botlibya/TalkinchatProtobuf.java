@@ -7,12 +7,34 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Minimal Protocol Buffers wire-format support for the Talkinchat fields
- * recovered from the official client. This class does not guess auth type
- * or method values and does not perform network requests.
+ * Protocol Buffers fields recovered from the Talkinchat 6.1.5 client.
+ * This class only encodes/decodes data; it does not authenticate or connect.
  */
 public final class TalkinchatProtobuf {
     private TalkinchatProtobuf() {}
+
+    /** Runtime values supplied by a verified official-client metadata source. */
+    public static final class ClientMetadata {
+        public final String sid;
+        public final String sdk;
+        public final String deviceId;
+        public final String deviceModel;
+        public final String language;
+
+        public ClientMetadata(String sid, String sdk, String deviceId,
+                              String deviceModel, String language) {
+            this.sid = sid;
+            this.sdk = sdk;
+            this.deviceId = deviceId;
+            this.deviceModel = deviceModel;
+            this.language = language;
+        }
+
+        public boolean isComplete() {
+            return nonEmpty(sid) && nonEmpty(sdk) && nonEmpty(deviceId)
+                    && nonEmpty(deviceModel) && nonEmpty(language);
+        }
+    }
 
     public static final class AuthRequest {
         public String type;
@@ -29,6 +51,43 @@ public final class TalkinchatProtobuf {
         public String deviceModel;
         public String language;
         public String method;
+
+        /**
+         * Builds the exact 14-field request shape seen in im.a().
+         * sid/sdk/deviceId/deviceModel are deliberately injected, not guessed.
+         */
+        public static AuthRequest fromOfficialClient(
+                String type, String username, String password,
+                String captchaCode, String captchaUrl, String method,
+                ClientMetadata metadata) {
+            if (!"login".equals(type) && !"register".equals(type)) {
+                throw new IllegalArgumentException("type must be login or register");
+            }
+            if (!"1".equals(method) && !"2".equals(method)) {
+                throw new IllegalArgumentException("method must be 1 or 2");
+            }
+            if (metadata == null || !metadata.isComplete()) {
+                throw new IllegalArgumentException(
+                        "Verified sid/sdk/deviceId/deviceModel/language metadata is required");
+            }
+
+            AuthRequest request = new AuthRequest();
+            request.type = type;
+            request.username = username;
+            request.password = password;
+            request.captchaCode = captchaCode;
+            request.captchaUrl = captchaUrl;
+            request.sid = metadata.sid;
+            request.sdk = metadata.sdk;
+            request.os = "android-test";
+            request.ver = "515";
+            request.clientVer = "2";
+            request.deviceId = metadata.deviceId;
+            request.deviceModel = metadata.deviceModel;
+            request.language = metadata.language;
+            request.method = method;
+            return request;
+        }
 
         public byte[] encode() {
             Writer w = new Writer();
@@ -50,8 +109,15 @@ public final class TalkinchatProtobuf {
         }
 
         public boolean hasRequiredAuthSelectors() {
-            return type != null && !type.isEmpty()
-                    && method != null && !method.isEmpty();
+            return ("login".equals(type) || "register".equals(type))
+                    && ("1".equals(method) || "2".equals(method));
+        }
+
+        public boolean hasRequiredClientMetadata() {
+            return nonEmpty(sid) && nonEmpty(sdk) && nonEmpty(os)
+                    && nonEmpty(ver) && nonEmpty(clientVer)
+                    && nonEmpty(deviceId) && nonEmpty(deviceModel)
+                    && nonEmpty(language);
         }
     }
 
@@ -74,7 +140,7 @@ public final class TalkinchatProtobuf {
         }
     }
 
-    /** Parses protobuf wire types 0, 1, 2 and 5 without assuming field meanings. */
+    /** Parses protobuf wire types 0, 1, 2 and 5. Unknown field numbers are retained. */
     public static List<Field> decode(byte[] data) {
         if (data == null) throw new IllegalArgumentException("data is null");
         List<Field> fields = new ArrayList<>();
@@ -92,7 +158,8 @@ public final class TalkinchatProtobuf {
                 fields.add(new Field(number, wire, 0, b));
             } else if (wire == 2) {
                 long length = readVarint(data, p);
-                if (length < 0 || length > Integer.MAX_VALUE) throw new IllegalArgumentException("Invalid length");
+                if (length < 0 || length > Integer.MAX_VALUE)
+                    throw new IllegalArgumentException("Invalid length");
                 require(data, p[0], (int) length);
                 byte[] b = copy(data, p[0], (int) length); p[0] += (int) length;
                 fields.add(new Field(number, wire, 0, b));
@@ -151,6 +218,10 @@ public final class TalkinchatProtobuf {
         }
 
         public byte[] toByteArray() { return out.toByteArray(); }
+    }
+
+    private static boolean nonEmpty(String value) {
+        return value != null && !value.isEmpty();
     }
 
     private static long readVarint(byte[] data, int[] p) {
