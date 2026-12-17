@@ -263,6 +263,37 @@ public class MainActivity extends Activity {
 
         addSpace();
 
+        box.addView(makeText("نشر منشور نصي في الغرفة الحالية"));
+        EditText roomPost = new EditText(this);
+        roomPost.setHint("اكتب المنشور الذي تريد إرساله إلى أعضاء الغرفة...");
+        roomPost.setHintTextColor(Color.GRAY);
+        roomPost.setTextColor(Color.WHITE);
+        roomPost.setTextSize(16);
+        roomPost.setMinLines(3);
+        roomPost.setMaxLines(6);
+        roomPost.setGravity(Gravity.TOP | Gravity.RIGHT);
+        roomPost.setPadding(15, 12, 15, 12);
+        roomPost.setBackgroundColor(Color.rgb(35, 35, 35));
+        box.addView(roomPost, new LinearLayout.LayoutParams(-1, -2));
+
+        Button publishPost = makeButton("نشر الآن في الغرفة");
+        box.addView(publishPost);
+        publishPost.setOnClickListener(v -> {
+            String post = roomPost.getText().toString().trim();
+            if (post.isEmpty()) {
+                Toast.makeText(this, "اكتب نص المنشور أولاً", Toast.LENGTH_SHORT).show();
+            } else if (client == null) {
+                addLog("لم يُرسل المنشور: شغّل البوت وادخل به الغرفة أولاً.");
+                Toast.makeText(this, "البوت غير متصل بالغرفة", Toast.LENGTH_SHORT).show();
+            } else {
+                client.publishText(post);
+                addLog("تم وضع طلب المنشور النصي في طابور الإرسال للغرفة الحالية.");
+                roomPost.setText("");
+            }
+        });
+
+        addSpace();
+
         box.addView(makeText("سجل النشاط"));
 
         log = new TextView(this);
