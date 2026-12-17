@@ -11,8 +11,8 @@ import okhttp3.RequestBody;
 import okhttp3.Response;
 
 /**
- * HTTP auth_new transport. Call execute() from a worker thread, never the UI thread.
- * The caller must supply the verified official-client type and method values.
+ * Transport for the official client's auth_new HTTP endpoint.
+ * Execute on a worker thread. This does not establish the later room socket.
  */
 public final class TalkinchatAuthApi {
     private static final String AUTH_URL = "https://chatp.net/api?auth_new";
@@ -35,7 +35,11 @@ public final class TalkinchatAuthApi {
         if (auth == null) throw new IllegalArgumentException("AuthRequest is required");
         if (!auth.hasRequiredAuthSelectors()) {
             throw new IllegalArgumentException(
-                    "type and method must be verified from the official client; refusing to guess");
+                    "Only verified type=login/register and method=1/2 are accepted");
+        }
+        if (!auth.hasRequiredClientMetadata()) {
+            throw new IllegalArgumentException(
+                    "Complete verified sid/sdk/device/client metadata is required");
         }
         if (auth.username == null || auth.username.isEmpty()
                 || auth.password == null || auth.password.isEmpty()) {
@@ -94,23 +98,33 @@ public final class TalkinchatAuthApi {
                     case 8: result.method = stringValue(field); break;
                     case 9: result.enablePing = boolValue(field); break;
                     case 10: result.enableRoomAck = boolValue(field); break;
-                    default: break; // Preserve forward compatibility.
+                    default: break;
                 }
             }
             return result;
         }
 
         private static String stringValue(TalkinchatProtobuf.Field field) {
-            if (field.wireType != 2) return null;
-            return field.asUtf8();
+            return field.wireType == 2 ? field.asUtf8() : null;
         }
 
         private static Boolean boolValue(TalkinchatProtobuf.Field field) {
-            if (field.wireType != 0) return null;
-            return field.varint != 0;
+            return field.wireType == 0 ? field.varint != 0 : null;
         }
 
-        /** A non-empty result is not automatically proof of successful login. */
+        /** The official coroutine treats result == "ok" as auth success. */
+        public boolean isSuccessfulLogin() {
+            return "ok".equals(result) && userId != null && !userId.isEmpty();
+        }
+
+        /** Convert only verified successful response data into a local session record. */
+        public TalkinchatSession toSession() {
+            if (!isSuccessfulLogin()) return null;
+            return new TalkinchatSession(
+                    userId, server, method, photoUrl, photoVersion, id,
+                    enablePing, enableRoomAck);
+        }
+
         public boolean hasServerResponse() {
             return result != null || message != null || server != null
                     || userId != null || id != null;
