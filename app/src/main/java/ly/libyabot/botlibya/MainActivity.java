@@ -206,7 +206,7 @@ public class MainActivity extends Activity {
         multiRooms.setMaxLines(15);
         multiRooms.setGravity(Gravity.TOP | Gravity.RIGHT);
         multiRooms.setText(prefs.getString("multiRooms",
-                "ملتقى 🥂 العرب\\nبيننا ☕ كلام\\nترند 🤍 العرب\\nسوريا.احلا.شله\\nكوكاكولا\\nليل 🍁 البنفسج\\nبنات_المجرة 🎀\\nقصتنا 💔 خلصت\\nوناسة 🔥 حب\\nحكاوي 💘 لمتنا\\n2024\\nسوريا الروح\\nقهوة ☕ الذكريات ← ❤️\\nفيروزيات"));
+                "ملتقى 🥂 العرب\nبيننا ☕ كلام\nترند 🤍 العرب\nسوريا.احلا.شله\nكوكاكولا\nليل 🍁 البنفسج\nبنات_المجرة 🎀\nقصتنا 💔 خلصت\nوناسة 🔥 حب\nحكاوي 💘 لمتنا\n2024\nسوريا الروح\nقهوة ☕ الذكريات ← ❤️\nفيروزيات"));
         box.addView(multiRooms);
         Button testRooms = makeButton("بدء اختبار دخول الغرف");
         box.addView(testRooms);
@@ -478,7 +478,7 @@ public class MainActivity extends Activity {
             return;
         }
         java.util.LinkedHashSet<String> unique = new java.util.LinkedHashSet<>();
-        for (String line : multiRooms.getText().toString().split("[\\r\\n,،]+")) {
+        for (String line : multiRooms.getText().toString().split("[\\r\n,،]+")) {
             String name = line.trim();
             if (!name.isEmpty()) unique.add(name);
         }
