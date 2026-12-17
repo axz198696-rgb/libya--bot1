@@ -51,9 +51,6 @@ final class TalkinClient {
     private long heartbeatCount;
     private long lastHeartbeatReplyAt;
     private long lastFrameNumber = -1L;
-    // WebSocket control-frame diagnostics (separate from Talkinchat frame 99).
-    private long pongCount;
-    private long lastPongAt;
     private int closingCode = -1;
     private String closingReason = "";
 
@@ -156,8 +153,6 @@ final class TalkinClient {
                     lastHeartbeatReplyAt = 0L;
                     heartbeatCount = 0L;
                     lastFrameNumber = -1L;
-                    pongCount = 0L;
-                    lastPongAt = 0L;
                     closingCode = -1;
                     closingReason = "";
                     listener.onStatus("اتصال الخادم قائم، جاري دخول الغرفة...", false);
@@ -190,14 +185,6 @@ final class TalkinClient {
                             + " | onClosing=" + closingCode + ":" + closingReason);
                 } });
             }
-            @Override public void onPong(WebSocket ws, final ByteString payload) {
-                run(ws, new Runnable() { @Override public void run() {
-                    pongCount++;
-                    lastPongAt = System.currentTimeMillis();
-                    listener.onStatus("وصل WebSocket Pong #" + pongCount
-                            + "؛ طول الرد=" + (payload == null ? 0 : payload.size()) + " بايت", true);
-                } });
-            }
             @Override public void onFailure(WebSocket ws, final Throwable t, Response response) {
                 run(ws, new Runnable() { @Override public void run() {
                     retry(t.getClass().getSimpleName() + ": " + t.getMessage()); } });
@@ -224,8 +211,6 @@ final class TalkinClient {
                 + " | نبضات 99=" + heartbeatCount
                 + " | عمر آخر نبضة=" + heartbeatAgeSeconds + "ث"
                 + " | رد آخر نبضة 99=" + (lastHeartbeatReplyAt > 0L ? "قُبل في طابور الإرسال" : "لا يوجد")
-                + " | WebSocket Pong=" + pongCount
-                + " | عمر آخر Pong=" + (lastPongAt > 0L ? ((now - lastPongAt) / 1000L) + "ث" : "لا يوجد")
                 + " | onClosing=" + closingCode + ":" + closingReason;
         socket = null;
         roomJoined = false;
