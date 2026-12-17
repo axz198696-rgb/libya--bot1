@@ -199,8 +199,49 @@ final class TalkinClient {
         } }, at - now, TimeUnit.MILLISECONDS);
     }
 
+    private String dmTarget;
+    private boolean dmHandled;
+
+    /** Answers in the private chat while handling a DM, otherwise in the room. */
+    private void reply(String text) {
+        if (text == null || text.isEmpty()) return;
+        if (dmTarget == null) { say(text); return; }
+        dmHandled = true;
+        send(new Proto().put(1, "chat_message").put(2, "text").put(4, dmTarget).put(5, text).bytes());
+    }
+
+    /** Runs a private message as a command. Returns true if the bot answered or acted. */
+    private boolean handleDm(String from, String text) {
+        String t = text == null ? "" : text.trim();
+        if (t.isEmpty()) return true;
+        dmTarget = from;
+        dmHandled = false;
+        try {
+            String k = BotBrain.norm(t).replaceAll("[!.؟?]+$", "");
+            if (k.equals("help") || k.equals("اوامر") || k.equals("الاوامر") || k.equals("مساعدة")) {
+                reply(dmHelp(from));
+            } else {
+                handleRoomText(from, t, true);
+            }
+            return dmHandled;
+        } finally {
+            dmTarget = null;
+        }
+    }
+
+    private String dmHelp(String from) {
+        StringBuilder sb = new StringBuilder("🤖 أوامر الخاص:\n"
+                + "!time  !calc 2+3  !joke  !hikma  !luck  !dice  !coin  !points  !top\n"
+                + "قلب / اعجبني / ما اعجبني [رقم المنشور]  |  منشور  |  المنشورات");
+        if (access.isVip(from)) sb.append("\nنشر: لنشر منشور في الغرفة (اكتب نشر ثم النص)");
+        if (access.isOwner(from)) sb.append("\nالمالك: VIP | إلغاء VIP | قائمة VIP | تحكم | إلغاء تحكم");
+        if (access.canManageRoom(from)) sb.append("\nللإدارة: حذف منشور 12 | طرد معرّف | رتبة معرّف admin/member/none");
+        return sb.toString();
+    }
+
     private void say(String text) {
         if (text == null || text.isEmpty()) return;
+        if (dmTarget != null) dmHandled = true;
         send(new Proto().put(1, "room_message").put(2, "text").put(6, room).put(5, text).bytes());
     }
 
@@ -259,6 +300,10 @@ final class TalkinClient {
 
     /** All privilege decisions use the sender supplied by the Talkinchat event, never message text. */
     private void handleRoomText(String from, String incoming) {
+        handleRoomText(from, incoming, false);
+    }
+
+    private void handleRoomText(String from, String incoming, boolean dm) {
         if (incoming.isEmpty()) return;
         String sender = AccessControl.normalize(from);
         long now = System.currentTimeMillis();
@@ -275,20 +320,20 @@ final class TalkinClient {
         if (incoming.equals("تحكم") || incoming.equals("إلغاء تحكم")
                 || incoming.equalsIgnoreCase("VIP") || incoming.equals("إلغاء VIP")) {
             if (!access.isOwner(from)) {
-                say("عذراً، هذا الأمر مخصص للمالك الأساسي فقط.");
+                reply("عذراً، هذا الأمر مخصص للمالك الأساسي فقط.");
                 return;
             }
             String action = incoming.equals("تحكم") ? "grant_controller"
                     : incoming.equals("إلغاء تحكم") ? "revoke_controller"
                     : incoming.equalsIgnoreCase("VIP") ? "grant_vip" : "revoke_vip";
             pendingAdminActions.put(sender, new PendingAdminAction(action, now + 60000L));
-            say("اكتب معرّف العضو الآن خلال دقيقة لتنفيذ الأمر.");
+            reply("اكتب معرّف العضو الآن خلال دقيقة لتنفيذ الأمر.");
             return;
         }
 
         if (incoming.equals("قائمة VIP")) {
-            if (access.isOwner(from)) say(access.vipList());
-            else say("عذراً، عرض قائمة VIP متاح للمالك الأساسي فقط.");
+            if (access.isOwner(from)) reply(access.vipList());
+            else reply("عذراً، عرض قائمة VIP متاح للمالك الأساسي فقط.");
             return;
         }
 
@@ -299,13 +344,13 @@ final class TalkinClient {
         if (pendingUntil != null && pendingUntil >= now) {
             pendingPostRequests.remove(senderKey);
             if (!access.isVip(from)) {
-                say("عذراً، النشر متاح لأعضاء VIP فقط.");
+                reply("عذراً، النشر متاح لأعضاء VIP فقط.");
             } else if (!incoming.equals("نشر") && !incoming.equals("!نشر")) {
                 say(board.publish(from, incoming));
                 listener.onStatus("استلم البوت نص النشر من " + from
                         + " ووضعه للإرسال في الغرفة.", true);
             } else {
-                say("لم يتم نشر نص فارغ. اكتب «نشر» للبدء من جديد.");
+                reply("لم يتم نشر نص فارغ. اكتب «نشر» للبدء من جديد.");
             }
             return;
         }
@@ -313,17 +358,23 @@ final class TalkinClient {
         pendingPostRequests.remove(senderKey);
         if (incoming.equals("نشر") || incoming.equals("!نشر")) {
             if (!access.isVip(from)) {
-                say("عذراً، النشر متاح لأعضاء VIP فقط.");
+                reply("عذراً، النشر متاح لأعضاء VIP فقط.");
                 return;
             }
             pendingPostRequests.put(senderKey, now + 60000L);
-            say(from + "، اكتب نص المنشور الآن خلال دقيقة.");
+            reply(from + "، اكتب نص المنشور الآن خلال دقيقة.");
             return;
         }
 
         String postReply = board.handle(from, incoming, access.canManageRoom(from));
         if (postReply != null) {
-            say(postReply);
+            reply(postReply);
+            return;
+        }
+
+        if (dm) {
+            String dmReply = brain == null ? null : brain.dmCommand(from, incoming);
+            if (dmReply != null) reply(dmReply);
             return;
         }
 
@@ -332,36 +383,36 @@ final class TalkinClient {
         if (brain != null && brain.onRoomText(from, role, incoming)) return;
 
         String commandReply = BotEngine.processCommand(incoming);
-        if (commandReply != null && !commandReply.isEmpty()) say(commandReply);
+        if (commandReply != null && !commandReply.isEmpty()) reply(commandReply);
     }
 
     private void applyOwnerAction(String action, String targetText) {
         String target = targetText.trim();
         if (target.isEmpty() || target.length() > 64 || target.contains(" ")) {
-            say("معرّف العضو غير صالح. أعد الأمر واكتب معرّفاً واحداً.");
+            reply("معرّف العضو غير صالح. أعد الأمر واكتب معرّفاً واحداً.");
             return;
         }
         boolean changed;
         switch (action) {
             case "grant_controller":
                 changed = access.grantController(target);
-                say(changed ? "تم منح " + target + " صلاحية التحكم."
+                reply(changed ? "تم منح " + target + " صلاحية التحكم."
                         : "العضو يملك صلاحية التحكم بالفعل أو أن المعرّف غير صالح.");
                 break;
             case "revoke_controller":
                 changed = access.revokeController(target);
-                say(changed ? "تم سحب صلاحية التحكم من " + target + "."
+                reply(changed ? "تم سحب صلاحية التحكم من " + target + "."
                         : "لم يكن العضو ضمن قائمة المتحكمين.");
                 break;
             case "grant_vip":
                 changed = access.grantVip(target);
-                say(changed ? "تم منح " + target + " عضوية VIP."
+                reply(changed ? "تم منح " + target + " عضوية VIP."
                         : "العضو عضو VIP بالفعل أو أن المعرّف غير صالح.");
                 break;
             case "revoke_vip":
                 changed = access.revokeVip(target);
                 pendingPostRequests.remove(AccessControl.normalize(target));
-                say(changed ? "تم إلغاء عضوية VIP من " + target + "."
+                reply(changed ? "تم إلغاء عضوية VIP من " + target + "."
                         : "العضو ليس ضمن قائمة VIP.");
                 break;
             default:
@@ -373,7 +424,7 @@ final class TalkinClient {
     private boolean handleRoomManagementCommand(String from, String incoming) {
         if (!incoming.startsWith("طرد ") && !incoming.startsWith("رتبة ")) return false;
         if (!access.canManageRoom(from)) {
-            say("عذراً، هذا الأمر متاح للمالك أو لمن مُنح صلاحية التحكم.");
+            reply("عذراً، هذا الأمر متاح للمالك أو لمن مُنح صلاحية التحكم.");
             return true;
         }
         String[] parts = incoming.trim().split("\\s+");
@@ -381,22 +432,22 @@ final class TalkinClient {
             String target = parts[1];
             socket.send(ByteString.of(new Proto().put(1, "room_admin").put(2, "kick")
                     .put(4, target).put(6, room).put(11, "none").bytes()));
-            say("تم إرسال طلب طرد العضو " + target + " إلى الخادم.");
+            reply("تم إرسال طلب طرد العضو " + target + " إلى الخادم.");
             return true;
         }
         if (parts.length == 3 && parts[0].equals("رتبة")) {
             String target = parts[1];
             String role = parts[2].toLowerCase(java.util.Locale.ROOT);
             if (!role.equals("admin") && !role.equals("member") && !role.equals("none")) {
-                say("الرتب المسموحة بهذا الأمر: admin أو member أو none.");
+                reply("الرتب المسموحة بهذا الأمر: admin أو member أو none.");
                 return true;
             }
             socket.send(ByteString.of(new Proto().put(1, "room_admin").put(2, "change_role")
                     .put(4, target).put(6, room).put(11, role).bytes()));
-            say("تم إرسال طلب تغيير رتبة " + target + " إلى الخادم.");
+            reply("تم إرسال طلب تغيير رتبة " + target + " إلى الخادم.");
             return true;
         }
-        say("الصيغة: طرد معرّف_العضو أو رتبة معرّف_العضو admin/member/none");
+        reply("الصيغة: طرد معرّف_العضو أو رتبة معرّف_العضو admin/member/none");
         return true;
     }
 
@@ -450,7 +501,10 @@ final class TalkinClient {
                 }
             } else if (f.number(1) == 12 && f.has(9)) {
                 Proto m = Proto.parse(f.raw(9));
-                if (m.text(1).equals("text") && brain != null) brain.onDm(m.text(3), m.text(5));
+                String sender = m.text(3);
+                if (m.text(1).equals("text") && !sender.equalsIgnoreCase(user)) {
+                    if (!handleDm(sender, m.text(5)) && brain != null) brain.onDm(sender, m.text(5));
+                }
             }
         } catch (IllegalArgumentException ignored) {
             // Frame format we do not understand.

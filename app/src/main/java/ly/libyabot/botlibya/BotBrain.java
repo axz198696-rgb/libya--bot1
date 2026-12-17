@@ -154,6 +154,25 @@ final class BotBrain {
         announceTask = null;
     }
 
+    /** Commands that make sense in a private chat. Returns the reply, or null if not a command. */
+    String dmCommand(String from, String t) {
+        int sp = t.indexOf(' ');
+        String cmd = (sp < 0 ? t : t.substring(0, sp)).toLowerCase(Locale.ROOT);
+        String arg = sp < 0 ? "" : t.substring(sp + 1).trim();
+        switch (cmd) {
+            case "!time": return libyaTime();
+            case "!calc": return calc(arg);
+            case "!joke": return pick(JOKES);
+            case "!hikma": return "💡 " + pick(HIKMA);
+            case "!luck": return "🔮 " + pick(LUCK);
+            case "!dice": return "🎲 " + (1 + rnd.nextInt(6));
+            case "!coin": return "🪙 " + (rnd.nextBoolean() ? "صورة" : "كتابة");
+            case "!points": return "⭐ لديك " + get(from) + " نقطة";
+            case "!top": return top();
+            default: return null;
+        }
+    }
+
     // ---- commands ----
 
     private boolean command(String from, boolean admin, String t) {
