@@ -92,7 +92,10 @@ final class TalkinClient {
     }
 
     private void open(Proto auth) {
-        String port = auth.text(8).isEmpty() || "n".equals(auth.text(8)) ? auth.text(7) : "5333";
+        // Same rule as the official app: the server port counts only when method is exactly "n".
+        String port = "n".equals(auth.text(8)) ? auth.text(7) : "5333";
+        listener.onStatus("المنفذ " + port + " | method=[" + auth.text(8) + "] server=[" + auth.text(7)
+                + "] ping_timer=" + auth.number(9) + " ack_room=" + auth.number(10), true);
         String token = orZero(auth.text(5)) + "@" + deviceId + "@" + MODEL + "@android@"
                 + java.util.Locale.getDefault().getLanguage() + "@" + orZero(auth.text(4)) + "@0@0";
         Request.Builder request = new Request.Builder()
