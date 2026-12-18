@@ -54,8 +54,13 @@ function toBase64(buffer) {
 
 async function generateImage(env, prompt) {
   if (!env.AI) throw new Error("Workers AI binding AI is not configured");
+  // FLUX follows English visual descriptions more consistently; keep the member's intent intact.
+  const visualPrompt = await groq(env, [
+    { role: "system", content: "Convert the user's Arabic image request into a detailed but concise English visual prompt. Preserve the subject, setting, mood, colors, and style. Return only the prompt." },
+    { role: "user", content: prompt }
+  ], 180);
   const result = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", {
-    prompt: prompt.slice(0, 1800),
+    prompt: (visualPrompt || prompt).slice(0, 1800),
     steps: 4
   });
   if (!result?.image) throw new Error("Image model returned no image");
