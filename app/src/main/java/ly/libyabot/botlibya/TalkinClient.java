@@ -342,7 +342,7 @@ final class TalkinClient {
                 @Override public void run() {
                     try {
                         final String imageUrl = WelcomeCard.createAndUpload(appContext, member, room, avatar);
-                        run(target, new Runnable() {
+                        TalkinClient.this.run(target, new Runnable() {
                             @Override public void run() {
                                 send(new Proto().put(1, "room_message").put(2, "image")
                                         .put(6, room).put(7, imageUrl).bytes());
@@ -350,7 +350,7 @@ final class TalkinClient {
                             }
                         });
                     } catch (Exception error) {
-                        run(target, new Runnable() {
+                        TalkinClient.this.run(target, new Runnable() {
                             @Override public void run() {
                                 say(BotEngine.getWelcomeMessage(member));
                                 listener.onStatus("تعذر إنشاء بطاقة الترحيب؛ أُرسلت رسالة نصية بديلة للعضو "
