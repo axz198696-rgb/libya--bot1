@@ -179,6 +179,76 @@ async function searchImage(env, query) {
   };
 }
 
+
+function decodeHtml(value) {
+  return String(value || "")
+    .replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)));
+}
+
+function webSearchIntent(message) {
+  const value = String(message || "").trim()
+    .replace(/^يا\s*/u, "").replace(/^بوت\s*/u, "").trim();
+  const match = value.match(/^(?:ابحث(?:\s+لي)?\s+عن|دور(?:\s+لي)?\s+على|هات(?:\s+لي)?\s+معلومات\s+عن|معلومات\s+عن|شنو\s+الجديد\s+في)\s+(.+)$/u);
+  return match ? match[1].trim() : null;
+}
+
+function youtubeIntent(message) {
+  const value = String(message || "").trim()
+    .replace(/^يا\s*/u, "").replace(/^بوت\s*/u, "").trim();
+  const match = value.match(/^(?:هات(?:\s+لي)?|جيب(?:\s+لي)?|ابحث(?:\s+لي)?\s+عن|نبي)\s+(?:رابط\s+)?(?:أغنية|اغنية|أغاني|اغاني|موسيقى)\s*(?:عن|لـ|ل)?\s*(.*)$/u);
+  if (match) return (match[1] || "").trim();
+  const direct = value.match(/^(?:يوتيوب|youtube)\s+(.+)$/iu);
+  return direct ? direct[1].trim() : null;
+}
+
+async function searchWeb(query) {
+  const q = cleanQuery(query);
+  const url = new URL("https://html.duckduckgo.com/html/");
+  url.searchParams.set("q", q);
+  const response = await fetch(url.toString(), {
+    headers: { "User-Agent": "Mozilla/5.0 (compatible; BOT-LIBYA/1.0)", "Accept": "text/html" },
+    signal: AbortSignal.timeout(15000)
+  });
+  if (!response.ok) throw new Error("Web search failed: HTTP " + response.status);
+  const html = await response.text();
+  const results = [];
+  const blocks = html.match(/<div[^>]*class="result[^"]*"[\s\S]*?<\/div>\s*<\/div>/gi) || [];
+  for (const block of blocks) {
+    const linkMatch = block.match(/<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i);
+    if (!linkMatch) continue;
+    let target = decodeHtml(linkMatch[1]);
+    try {
+      const parsed = new URL(target, "https://duckduckgo.com");
+      const redirected = parsed.searchParams.get("uddg");
+      if (redirected) target = redirected;
+      const safe = new URL(target);
+      if (safe.protocol !== "https:" || /(^|\.)duckduckgo\.com$/i.test(safe.hostname)) continue;
+      const title = decodeHtml(linkMatch[2].replace(/<[^>]*>/g, "")).replace(/\s+/g, " ").trim();
+      const snippetMatch = block.match(/<a[^>]*class="result__snippet"[^>]*>([\s\S]*?)<\/a>|<div[^>]*class="result__snippet"[^>]*>([\s\S]*?)<\/div>/i);
+      const snippet = decodeHtml((snippetMatch?.[1] || snippetMatch?.[2] || "").replace(/<[^>]*>/g, "")).replace(/\s+/g, " ").trim();
+      if (title && results.length < 5) results.push({ title: title.slice(0, 150), url: safe.toString(), snippet: snippet.slice(0, 260) });
+    } catch (_) {}
+  }
+  if (!results.length) return { type: "text", reply: "ما لقيتش نتائج واضحة للبحث. جرّب صياغة ثانية أو كلمات أبسط." };
+  const lines = results.map((item, i) =>
+    (i + 1) + ". " + item.title + (item.snippet ? "\n" + item.snippet : "") + "\n" + item.url
+  );
+  return { type: "text", reply: "🔎 نتائج البحث عن: " + q + "\n\n" + lines.join("\n\n") };
+}
+
+function youtubeSearch(query) {
+  const q = String(query || "").trim();
+  const url = "https://www.youtube.com/results?search_query=" + encodeURIComponent(q || "اغاني ليبية");
+  return {
+    type: "text",
+    reply: "🎵 هذي روابط نتائج يوتيوب للبحث عن: " + (q || "أغاني") + "\n" + url
+      + "\n\nملاحظة: هذا رابط بحث مباشر؛ اختار الأغنية أو النسخة اللي تبيها من النتائج."
+  };
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") return new Response(null, { headers: CORS });
@@ -191,6 +261,15 @@ export default {
       const body = await request.json();
       const message = String(body.message || "").trim();
       if (!message || message.length > 2000) return json({ error: "Invalid message" }, 400);
+
+      const musicQuery = youtubeIntent(message);
+      if (musicQuery !== null) return json(youtubeSearch(musicQuery));
+
+      const searchQuery = webSearchIntent(message);
+      if (searchQuery) {
+        if (searchQuery.length > 300) return json({ error: "عبارة البحث طويلة" }, 400);
+        return json(await searchWeb(searchQuery));
+      }
 
       const intent = imageIntent(message);
       if (intent?.type === "generate") {
