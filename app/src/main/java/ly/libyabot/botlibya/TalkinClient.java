@@ -36,7 +36,7 @@ final class TalkinClient {
     private final ExecutorService aiExecutor = Executors.newSingleThreadExecutor();
     private final OkHttpClient aiHttp = new OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(90, TimeUnit.SECONDS)
             .writeTimeout(10, TimeUnit.SECONDS)
             .build();
     private final Map<String, Long> aiLastRequest = new HashMap<>();
@@ -471,6 +471,7 @@ final class TalkinClient {
             aiExecutor.execute(new Runnable() {
                 @Override public void run() {
                     String answer = null;
+                    String uploadedImageUrl = null;
                     try {
                         org.json.JSONObject payload = new org.json.JSONObject();
                         payload.put("message", cleanPrompt);
@@ -481,21 +482,36 @@ final class TalkinClient {
                                 .build();
                         try (Response response = aiHttp.newCall(request).execute()) {
                             String raw = response.body() == null ? "" : response.body().string();
+                            org.json.JSONObject result = new org.json.JSONObject(raw);
                             if (response.isSuccessful()) {
-                                org.json.JSONObject result = new org.json.JSONObject(raw);
+                                String type = result.optString("type", "text");
                                 answer = result.optString("reply", "");
+                                if ("image".equals(type)) {
+                                    String encoded = result.optString("imageBase64", "");
+                                    if (encoded.isEmpty()) throw new java.io.IOException("لم تصل بيانات الصورة");
+                                    byte[] imageBytes = Base64.decode(encoded, Base64.DEFAULT);
+                                    uploadedImageUrl = RoomImageUpload.upload(
+                                            imageBytes, result.optString("mimeType", "image/jpeg"), user, room);
+                                }
                             } else {
-                                answer = "تعذر على المساعد الرد حالياً (HTTP " + response.code() + ").";
+                                answer = result.optString("reply",
+                                        "تعذر على المساعد الرد حالياً (HTTP " + response.code() + ").");
                             }
                         }
                     } catch (Exception error) {
-                        answer = "تعذر الاتصال بالمساعد الذكي حالياً.";
+                        answer = "تعذر تنفيذ طلب الصورة أو الاتصال بالمساعد حالياً.";
                     }
                     final String finalAnswer = answer == null || answer.trim().isEmpty()
-                            ? "لم يصلني رد واضح، حاول مرة أخرى." : answer.trim();
+                            ? (uploadedImageUrl == null ? "لم يصلني رد واضح، حاول مرة أخرى." : "تم تجهيز الصورة.") 
+                            : answer.trim();
+                    final String finalImageUrl = uploadedImageUrl;
                     TalkinClient.this.run(target, new Runnable() {
                         @Override public void run() {
                             if (roomJoined && room != null && !stopped) {
+                                if (finalImageUrl != null) {
+                                    send(new Proto().put(1, "room_message").put(2, "image")
+                                            .put(6, room).put(7, finalImageUrl).bytes());
+                                }
                                 say("@" + sender + " " + finalAnswer);
                             }
                         }
