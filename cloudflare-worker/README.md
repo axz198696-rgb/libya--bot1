@@ -39,3 +39,16 @@ The app keeps a rolling context of the latest 8 room messages in memory only. Th
 
 
 The smart room gate also allows short room-wide greetings (for example, السلام عليكم and صباح الخير); personal greetings between two members remain ignored by the AI judge.
+
+
+## Web search and YouTube music links
+
+Explicit commands can search the web and return up to five HTTPS results with short snippets:
+- `بوت ابحث عن تاريخ مدينة ترهونة`
+
+Music commands return a YouTube search-results link, not a downloaded audio file:
+- `بوت هات رابط أغنية ليبية`
+- `بوت هات أغنية للفنان كذا`
+- `بوت يوتيوب أغاني ليبية`
+
+Web search uses DuckDuckGo's public HTML endpoint and may need adjustment if its response format changes. YouTube links open the search results so the user can choose the exact song or version.
