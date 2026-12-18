@@ -1,0 +1,36 @@
+plugins {
+    id 'java'
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_11
+    targetCompatibility = JavaVersion.VERSION_11
+}
+
+// The server build compiles the very same bot code as the app, minus the Android-only screens.
+def shared = layout.buildDirectory.dir('shared')
+def copyShared = tasks.register('copyShared', Copy) {
+    from '../app/src/main/java'
+    into shared
+    exclude '**/MainActivity.java', '**/BotService.java', '**/TalkinchatAccessibilityService.java', '**/WelcomeCard.java'
+}
+
+sourceSets.main.java.srcDirs = ['src/main/java', shared]
+
+dependencies {
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    implementation 'com.neovisionaries:nv-websocket-client:2.14'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    dependsOn copyShared
+}
+
+jar {
+    archiveFileName = 'bot-vps.jar'
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    manifest { attributes 'Main-Class': 'ly.libyabot.botlibya.VpsMain' }
+    from { configurations.runtimeClasspath.collect { it.isDirectory() ? it : zipTree(it) } }
+    exclude 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA'
+}

@@ -1,0 +1,17 @@
+[Unit]
+Description=Libya Talkinchat bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=botlibya
+WorkingDirectory=/opt/libya-bot
+ExecStart=/usr/bin/java -Xmx160m -Dfile.encoding=UTF-8 -jar /opt/libya-bot/bot-vps.jar /opt/libya-bot/bot.properties
+Restart=on-failure
+RestartSec=15
+# 2 = إعدادات خاطئة أو رفض الدخول: لا تعد المحاولة تلقائياً
+RestartPreventExitStatus=2
+
+[Install]
+WantedBy=multi-user.target
