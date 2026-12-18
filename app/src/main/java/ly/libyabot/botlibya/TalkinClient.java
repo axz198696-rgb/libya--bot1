@@ -601,7 +601,7 @@ final class TalkinClient {
             long now = System.currentTimeMillis();
             lastFrameAt = now;
             lastFrameNumber = f.number(1);
-            recentFrameHistory.addLast(f.number(1) + "@" + ageSeconds(now));
+            recentFrameHistory.addLast(f.number(1) + "@" + Math.max(0L, (now - socketOpenedAt) / 1000L) + "ث");
             while (recentFrameHistory.size() > 12) recentFrameHistory.removeFirst();
             if (seen.add(f.number(1))) listener.onStatus("إطار من الخادم رقم " + f.number(1), true);
             if (f.number(1) == 99) {
