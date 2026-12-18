@@ -44,7 +44,7 @@ async function groq(env, messages, maxTokens = 120) {
 
 async function autoReply(env, message, sender, history) {
   const context = Array.isArray(history)
-    ? history.slice(-8).map(x => String(x || "").slice(0, 300)).join("\\n")
+    ? history.slice(-8).map(x => String(x || "").slice(0, 300)).join("\n")
     : "";
   const raw = await groq(env, [
     {
@@ -65,13 +65,13 @@ async function autoReply(env, message, sender, history) {
     {
       role: "user",
       content: "العضو الحالي: " + String(sender || "عضو").slice(0, 64)
-        + "\\nسياق آخر الرسائل:\\n" + context
-        + "\\nالرسالة المطلوب تقييمها والرد عليها:\\n" + message.slice(0, 1000)
+        + "\nسياق آخر الرسائل:\n" + context
+        + "\nالرسالة المطلوب تقييمها والرد عليها:\n" + message.slice(0, 1000)
     }
   ], 260);
 
   try {
-    const cleaned = raw.replace(/^\\s*[\\x60]{3}(?:json)?/i, "").replace(/[\\x60]{3}\\s*$/i, "");
+    const cleaned = raw.replace(/^\s*[\x60]{3}(?:json)?/i, "").replace(/[\x60]{3}\s*$/i, "");
     const start = cleaned.indexOf("{");
     const end = cleaned.lastIndexOf("}");
     if (start < 0 || end <= start) return { type: "silent" };
@@ -208,7 +208,7 @@ export default {
         return json(await autoReply(env, message, body.sender, history));
       }
 
-      const context = history.length ? "سياق الغرفة السابق (للفهم فقط):\\n" + history.join("\\n") : "";
+      const context = history.length ? "سياق الغرفة السابق (للفهم فقط):\n" + history.join("\n") : "";
       const answer = await groq(env, [
         {
           role: "system",
