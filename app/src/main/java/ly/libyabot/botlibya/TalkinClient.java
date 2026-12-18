@@ -54,6 +54,9 @@ final class TalkinClient {
     private long heartbeatCount;
     private long lastHeartbeatReplyAt;
     private long lastFrameNumber = -1L;
+    // Diagnostics only: server auth flag and a short rolling history of received frames.
+    private long serverPingFlag;
+    private final java.util.ArrayDeque<String> recentFrameHistory = new java.util.ArrayDeque<>();
     private int closingCode = -1;
     private String closingReason = "";
     private long lastOutboundAt;
@@ -154,6 +157,7 @@ final class TalkinClient {
                 .setConnectionTimeout(10000).createSocket("wss://chatp.net:" + port + "/server");
         nv.addHeader("b", b64(token));
         // Like the official app: ping every 60 s with an increasing counter, when the server asks for it.
+        serverPingFlag = auth.number(9);
         final boolean pings = auth.number(9) != 0;
         final Wire wire = new Wire(nv);
         socket = wire;
@@ -170,6 +174,7 @@ final class TalkinClient {
                     lastHeartbeatReplyAt = 0L;
                     heartbeatCount = 0L;
                     lastFrameNumber = -1L;
+                    recentFrameHistory.clear();
                     closingCode = -1;
                     closingReason = "";
                     listener.onStatus("اتصال الخادم قائم، جاري دخول الغرفة...", false);
@@ -259,6 +264,8 @@ final class TalkinClient {
                 + " | عمر آخر إرسال=" + ageSeconds(lastOutboundAt) + "ث"
                 + " | قُبل بالطابور=" + lastOutboundAccepted
                 + " | آخر إطار=" + lastFrameNumber
+                + " | خيار Ping من المصادقة=" + serverPingFlag
+                + " | سجل الإطارات الأخيرة=" + recentFramesSummary()
                 + " | عمر آخر إطار=" + frameAgeSeconds + "ث"
                 + " | نبضات 99=" + heartbeatCount
                 + " | عمر آخر نبضة=" + heartbeatAgeSeconds + "ث"
@@ -578,12 +585,24 @@ final class TalkinClient {
         return true;
     }
 
+    private String recentFramesSummary() {
+        if (recentFrameHistory.isEmpty()) return "لا يوجد";
+        StringBuilder out = new StringBuilder();
+        for (String item : recentFrameHistory) {
+            if (out.length() > 0) out.append(", ");
+            out.append(item);
+        }
+        return out.toString();
+    }
+
     private void handle(byte[] frame) {
         try {
             Proto f = Proto.parse(frame);
             long now = System.currentTimeMillis();
             lastFrameAt = now;
             lastFrameNumber = f.number(1);
+            recentFrameHistory.addLast(f.number(1) + "@" + ageSeconds(now));
+            while (recentFrameHistory.size() > 12) recentFrameHistory.removeFirst();
             if (seen.add(f.number(1))) listener.onStatus("إطار من الخادم رقم " + f.number(1), true);
             if (f.number(1) == 99) {
                 // Test mode: record server heartbeats but do not send the protocol "ok" reply.
