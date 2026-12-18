@@ -28,33 +28,3 @@ jobs:
         with:
           name: BOT-LIBYA
           path: app/build/outputs/apk/debug/app-debug.apk
-
-  vps:
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.7'
-
-      - name: Build server jar
-        run: gradle :vps:jar
-
-      - name: Package
-        run: |
-          mkdir -p dist/libya-bot
-          cp vps/build/libs/bot-vps.jar dist/libya-bot/
-          cp vps/dist/* dist/libya-bot/
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: BOT-VPS
-          path: dist/libya-bot
-
