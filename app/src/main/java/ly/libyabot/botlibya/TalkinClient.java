@@ -6,6 +6,8 @@ import android.content.SharedPreferences;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
+import java.util.Map;
+import java.util.HashMap;
 import java.util.concurrent.*;
 import okhttp3.*;
 import okio.ByteString;
@@ -30,6 +32,15 @@ final class TalkinClient {
     private final String user, pass, room, roomPassword, deviceId;
     private final Context appContext;
     private final ExecutorService welcomeExecutor = Executors.newSingleThreadExecutor();
+    // AI network work is isolated from the Talkinchat worker/heartbeat thread.
+    private final ExecutorService aiExecutor = Executors.newSingleThreadExecutor();
+    private final OkHttpClient aiHttp = new OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .writeTimeout(10, TimeUnit.SECONDS)
+            .build();
+    private final Map<String, Long> aiLastRequest = new HashMap<>();
+    private static final String AI_ENDPOINT = "https://bot-libya-ai.axz-1986-96.workers.dev";
     private final Listener listener;
     private Wire socket;
     private boolean stopped;
@@ -104,6 +115,7 @@ final class TalkinClient {
         worker.execute(new Runnable() { @Override public void run() {
             stopped = true;
             welcomeExecutor.shutdownNow();
+            aiExecutor.shutdownNow();
             if (pingTask != null) pingTask.cancel(false);
             if (keepTask != null) keepTask.cancel(false);
             if (brain != null) brain.stopAnnounce();
@@ -421,6 +433,78 @@ final class TalkinClient {
         }});
     }
 
+    /** Extracts only an explicit leading call such as "بوت ..." or "يا بوت ...". */
+    private static String aiPrompt(String text) {
+        if (text == null) return null;
+        String t = text.trim();
+        if (t.isEmpty()) return null;
+        if (t.startsWith("يا")) {
+            t = t.substring(2).trim();
+        }
+        if (!t.startsWith("بوت")) return null;
+        if (t.length() > 3) {
+            char next = t.charAt(3);
+            if (!Character.isWhitespace(next) && "،,:.!؟?".indexOf(next) < 0) return null;
+            t = t.substring(4).trim();
+        } else {
+            t = "";
+        }
+        return t;
+    }
+
+    /** Runs Groq through the Cloudflare Worker without blocking Talkinchat's socket worker. */
+    private void queueAiReply(final String sender, final String prompt, final Wire target) {
+        if (target == null || aiExecutor.isShutdown() || prompt == null || prompt.trim().isEmpty()) return;
+        final String cleanPrompt = prompt.trim();
+        if (cleanPrompt.length() > 1000) {
+            say("رسالتك طويلة؛ اختصر سؤالك وحاول مرة ثانية.");
+            return;
+        }
+        final String senderKey = AccessControl.normalize(sender);
+        Long previous = aiLastRequest.get(senderKey);
+        long now = System.currentTimeMillis();
+        if (previous != null && now - previous < 8000L) return;
+        aiLastRequest.put(senderKey, now);
+        if (aiLastRequest.size() > 300) aiLastRequest.clear();
+
+        try {
+            aiExecutor.execute(new Runnable() {
+                @Override public void run() {
+                    String answer = null;
+                    try {
+                        org.json.JSONObject payload = new org.json.JSONObject();
+                        payload.put("message", cleanPrompt);
+                        Request request = new Request.Builder().url(AI_ENDPOINT)
+                                .post(RequestBody.create(
+                                        MediaType.get("application/json; charset=utf-8"),
+                                        payload.toString()))
+                                .build();
+                        try (Response response = aiHttp.newCall(request).execute()) {
+                            String raw = response.body() == null ? "" : response.body().string();
+                            if (response.isSuccessful()) {
+                                org.json.JSONObject result = new org.json.JSONObject(raw);
+                                answer = result.optString("reply", "");
+                            } else {
+                                answer = "تعذر على المساعد الرد حالياً (HTTP " + response.code() + ").";
+                            }
+                        }
+                    } catch (Exception error) {
+                        answer = "تعذر الاتصال بالمساعد الذكي حالياً.";
+                    }
+                    final String finalAnswer = answer == null || answer.trim().isEmpty()
+                            ? "لم يصلني رد واضح، حاول مرة أخرى." : answer.trim();
+                    TalkinClient.this.run(target, new Runnable() {
+                        @Override public void run() {
+                            if (roomJoined && room != null && !stopped) {
+                                say("@" + sender + " " + finalAnswer);
+                            }
+                        }
+                    });
+                }
+            });
+        } catch (RejectedExecutionException ignored) { }
+    }
+
     /** Arabic explanation for room join failures, or null for other events. */
     private static String roomProblem(String type) {
         if (type.startsWith("room_needs_password")) return "الغرفة تحتاج كلمة مرور، اكتبها في خانة كلمة مرور الغرفة";
@@ -519,6 +603,15 @@ final class TalkinClient {
             String dmReply = brain == null ? null : brain.dmCommand(from, incoming);
             if (dmReply != null) reply(dmReply);
             return;
+        }
+
+        // Explicit AI call only; ordinary room chat never reaches Groq.
+        if (!dm) {
+            String prompt = aiPrompt(incoming);
+            if (prompt != null && !prompt.isEmpty()) {
+                queueAiReply(from, prompt, socket);
+                return;
+            }
         }
 
         // Room features. Admin rights follow the owner/controller list of this bot.
