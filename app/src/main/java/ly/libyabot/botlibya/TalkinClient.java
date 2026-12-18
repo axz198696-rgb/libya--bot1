@@ -28,7 +28,7 @@ final class TalkinClient {
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
     private final String user, pass, room, roomPassword, deviceId;
     private final Listener listener;
-    private WebSocket socket;
+    private Wire socket;
     private boolean stopped;
     private boolean joinSent;
     private boolean loggedIn;
@@ -99,6 +99,7 @@ final class TalkinClient {
         if (worker.isShutdown()) return; // already ended, e.g. login rejected
         worker.execute(new Runnable() { @Override public void run() {
             stopped = true;
+            if (pingTask != null) pingTask.cancel(false);
             if (brain != null) brain.stopAnnounce();
             if (socket != null) {
                 sendTracked(socket, new Proto().put(1, "room_leave").put(6, room).bytes());
@@ -138,18 +139,23 @@ final class TalkinClient {
         return Base64.encodeToString(s.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
     }
 
-    private void open(Proto auth) {
+    private void open(Proto auth) throws IOException {
         // Same rule as the official app: the server port counts only when method is exactly "n".
         String port = "n".equals(auth.text(8)) ? auth.text(7) : "5333";
         listener.onStatus("تم قبول المصادقة؛ جاري فتح اتصال الغرفة", false);
         String token = orZero(auth.text(5)) + "@" + deviceId + "@" + MODEL + "@android@"
                 + java.util.Locale.getDefault().getLanguage() + "@" + orZero(auth.text(4)) + "@0@0";
-        Request.Builder request = new Request.Builder()
-                .url("https://chatp.net:" + port + "/server")
-                .header("b", b64(token));
-        socket = http.newWebSocket(request.build(), new WebSocketListener() {
-            @Override public void onOpen(final WebSocket ws, Response response) {
-                run(ws, new Runnable() { @Override public void run() {
+        final com.neovisionaries.ws.client.WebSocket nv = new com.neovisionaries.ws.client.WebSocketFactory()
+                .setConnectionTimeout(10000).createSocket("wss://chatp.net:" + port + "/server");
+        nv.addHeader("b", b64(token));
+        // Like the official app: ping every 60 s with an increasing counter, when the server asks for it.
+        final boolean pings = auth.number(9) != 0;
+        final Wire wire = new Wire(nv);
+        socket = wire;
+        nv.addListener(new com.neovisionaries.ws.client.WebSocketAdapter() {
+            @Override public void onConnected(com.neovisionaries.ws.client.WebSocket w,
+                                              java.util.Map<String, java.util.List<String>> headers) {
+                run(wire, new Runnable() { @Override public void run() {
                     socketOpenedAt = System.currentTimeMillis();
                     lastOutboundAt = 0L;
                     lastOutboundType = "لا يوجد";
@@ -168,37 +174,47 @@ final class TalkinClient {
                     seen.clear();
                     // Fallback if no login-success frame arrives.
                     worker.schedule(new Runnable() { @Override public void run() {
-                        if (!stopped && ws == socket) join(); } }, 3, TimeUnit.SECONDS);
+                        if (!stopped && wire == socket) join(); } }, 3, TimeUnit.SECONDS);
+                    if (pings) startPings(wire);
                 } });
             }
-            @Override public void onMessage(WebSocket ws, final ByteString frame) {
-                run(ws, new Runnable() { @Override public void run() { handle(frame.toByteArray()); } });
+            @Override public void onBinaryMessage(com.neovisionaries.ws.client.WebSocket w, final byte[] data) {
+                run(wire, new Runnable() { @Override public void run() { handle(data); } });
             }
-            @Override public void onClosing(WebSocket ws, final int code, final String reason) {
-                // Record the server's close request; wait for onClosed before reconnecting.
-                run(ws, new Runnable() { @Override public void run() {
-                    closingCode = code;
-                    closingReason = reason == null ? "" : reason;
-                    listener.onStatus("طلب الخادم إغلاق WebSocket: code=" + code
-                            + " reason=" + closingReason
-                            + " | آخر إرسال=" + lastOutboundType
-                            + " | عمره=" + ageSeconds(lastOutboundAt) + "ث"
-                            + " | قُبل بالطابور=" + lastOutboundAccepted, false);
-                } });
-                ws.close(code, reason);
-            }
-            @Override public void onClosed(WebSocket ws, final int code, final String reason) {
-                run(ws, new Runnable() { @Override public void run() {
-                    retry("اكتمل إغلاق WebSocket: code=" + code
-                            + " reason=" + (reason == null ? "" : reason)
-                            + " | onClosing=" + closingCode + ":" + closingReason);
+            @Override public void onDisconnected(com.neovisionaries.ws.client.WebSocket w,
+                                                 com.neovisionaries.ws.client.WebSocketFrame serverFrame,
+                                                 com.neovisionaries.ws.client.WebSocketFrame clientFrame,
+                                                 final boolean closedByServer) {
+                closingCode = serverFrame == null ? -1 : serverFrame.getCloseCode();
+                closingReason = serverFrame == null || serverFrame.getCloseReason() == null
+                        ? "" : serverFrame.getCloseReason();
+                run(wire, new Runnable() { @Override public void run() {
+                    retry("اكتمل إغلاق WebSocket | أغلقه الخادم=" + closedByServer);
                 } });
             }
-            @Override public void onFailure(WebSocket ws, final Throwable t, Response response) {
-                run(ws, new Runnable() { @Override public void run() {
-                    retry(t.getClass().getSimpleName() + ": " + t.getMessage()); } });
+            @Override public void onConnectError(com.neovisionaries.ws.client.WebSocket w,
+                                                 final com.neovisionaries.ws.client.WebSocketException e) {
+                run(wire, new Runnable() { @Override public void run() {
+                    retry("فشل فتح الاتصال: " + e.getMessage()); } });
+            }
+            @Override public void onError(com.neovisionaries.ws.client.WebSocket w,
+                                          final com.neovisionaries.ws.client.WebSocketException e) {
+                run(wire, new Runnable() { @Override public void run() {
+                    listener.onStatus("خطأ في الاتصال: " + e.getMessage(), false); } });
             }
         });
+        wire.connect();
+    }
+
+    private ScheduledFuture<?> pingTask;
+    private long pingCounter;
+
+    private void startPings(final Wire w) {
+        if (pingTask != null) pingTask.cancel(false);
+        pingCounter = 0;
+        pingTask = worker.scheduleWithFixedDelay(new Runnable() { @Override public void run() {
+            if (!stopped && w == socket) w.ping(String.valueOf(++pingCounter));
+        } }, 60, 60, TimeUnit.SECONDS);
     }
 
     private static long ageSeconds(long timestamp) {
@@ -206,7 +222,7 @@ final class TalkinClient {
     }
 
     /** Records whether OkHttp accepted an outgoing frame for queuing; this is not server delivery. */
-    private void sendTracked(WebSocket ws, byte[] frame) {
+    private void sendTracked(Wire ws, byte[] frame) {
         if (ws == null || frame == null) return;
         String type = "إطار غير معروف";
         try {
@@ -214,14 +230,14 @@ final class TalkinClient {
             if (!parsed.text(1).isEmpty()) type = parsed.text(1);
             else if (parsed.number(1) >= 0) type = "رقم " + parsed.number(1);
         } catch (IllegalArgumentException ignored) { }
-        boolean accepted = ws.send(ByteString.of(frame));
+        boolean accepted = ws.send(frame);
         lastOutboundAt = System.currentTimeMillis();
         lastOutboundType = type;
         lastOutboundAccepted = accepted;
     }
 
     /** Runs on the worker, ignoring callbacks from stopped or replaced sockets. */
-    private void run(final WebSocket ws, final Runnable task) {
+    private void run(final Wire ws, final Runnable task) {
         if (worker.isShutdown()) return;
         worker.execute(new Runnable() { @Override public void run() {
             if (!stopped && ws == socket) task.run(); } });
@@ -245,6 +261,7 @@ final class TalkinClient {
                 + " | onClosing=" + closingCode + ":" + closingReason;
         socket = null;
         roomJoined = false;
+        if (pingTask != null) pingTask.cancel(false);
         if (brain != null) brain.stopAnnounce();
         listener.onStatus("انقطع: " + diagnostic + " — إعادة المحاولة بعد " + delay + " ث", false);
         worker.schedule(connectTask, delay, TimeUnit.SECONDS);
@@ -265,7 +282,7 @@ final class TalkinClient {
         long at = Math.max(now, lastSend + 1500);
         if (at - now > 20000) return;
         lastSend = at;
-        final WebSocket ws = socket;
+        final Wire ws = socket;
         worker.schedule(new Runnable() { @Override public void run() {
             if (!stopped && ws == socket) sendTracked(ws, frame);
         } }, at - now, TimeUnit.MILLISECONDS);

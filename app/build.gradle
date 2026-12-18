@@ -19,4 +19,5 @@ dependencies {
     // WebSocket transport only. Authentication and Talkinchat protocol
     // messages are intentionally not implemented in this first stage.
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    implementation 'com.neovisionaries:nv-websocket-client:2.14'
 }
