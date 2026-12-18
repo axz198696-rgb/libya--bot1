@@ -112,7 +112,8 @@ final class TalkinClient {
         if (worker.isShutdown()) return; // already ended, e.g. login rejected
         worker.execute(new Runnable() { @Override public void run() {
             stopped = true;
-            welcomeExecutor.shutdownNow();\n            aiExecutor.shutdownNow();
+            welcomeExecutor.shutdownNow();
+            aiExecutor.shutdownNow();
             if (pingTask != null) pingTask.cancel(false);
             if (keepTask != null) keepTask.cancel(false);
             if (brain != null) brain.stopAnnounce();
