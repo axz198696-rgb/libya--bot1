@@ -1,6 +1,7 @@
 package ly.libyabot.botlibya;
 
 import android.util.Base64;
+import android.content.Context;
 import android.content.SharedPreferences;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -27,6 +28,8 @@ final class TalkinClient {
             .build();
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
     private final String user, pass, room, roomPassword, deviceId;
+    private final Context appContext;
+    private final ExecutorService welcomeExecutor = Executors.newSingleThreadExecutor();
     private final Listener listener;
     private Wire socket;
     private boolean stopped;
@@ -58,8 +61,9 @@ final class TalkinClient {
     private boolean lastOutboundAccepted;
 
     TalkinClient(String user, String pass, String room, String roomPassword,
-                 String deviceId, SharedPreferences preferences, Listener listener) {
+                 String deviceId, SharedPreferences preferences, Context context, Listener listener) {
         this.roomPassword = roomPassword == null ? "" : roomPassword;
+        this.appContext = context.getApplicationContext();
         this.access = new AccessControl(preferences);
         final SharedPreferences prefs = preferences;
         this.board = new PostBoard(new BotBrain.Store() {
@@ -99,6 +103,7 @@ final class TalkinClient {
         if (worker.isShutdown()) return; // already ended, e.g. login rejected
         worker.execute(new Runnable() { @Override public void run() {
             stopped = true;
+            welcomeExecutor.shutdownNow();
             if (pingTask != null) pingTask.cancel(false);
             if (brain != null) brain.stopAnnounce();
             if (socket != null) {
@@ -326,6 +331,36 @@ final class TalkinClient {
         if (access.isOwner(from)) sb.append("\nالمالك: VIP | إلغاء VIP | قائمة VIP | تحكم | إلغاء تحكم");
         if (access.canManageRoom(from)) sb.append("\nللإدارة: حذف منشور 12 | طرد معرّف | رتبة معرّف admin/member/none");
         return sb.toString();
+    }
+
+
+    /** Builds/uploads the welcome image off the socket worker so heartbeat scheduling is never blocked. */
+    private void queueWelcomeCard(final String member, final String avatar, final Wire target) {
+        if (target == null || welcomeExecutor.isShutdown()) return;
+        try {
+            welcomeExecutor.execute(new Runnable() {
+                @Override public void run() {
+                    try {
+                        final String imageUrl = WelcomeCard.createAndUpload(appContext, member, room, avatar);
+                        TalkinClient.this.run(target, new Runnable() {
+                            @Override public void run() {
+                                send(new Proto().put(1, "room_message").put(2, "image")
+                                        .put(6, room).put(7, imageUrl).bytes());
+                                listener.onStatus("تم إرسال بطاقة الترحيب للعضو " + member, true);
+                            }
+                        });
+                    } catch (Exception error) {
+                        TalkinClient.this.run(target, new Runnable() {
+                            @Override public void run() {
+                                say(BotEngine.getWelcomeMessage(member));
+                                listener.onStatus("تعذر إنشاء بطاقة الترحيب؛ أُرسلت رسالة نصية بديلة للعضو "
+                                        + member, true);
+                            }
+                        });
+                    }
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException ignored) { }
     }
 
     private void say(String text) {
@@ -588,13 +623,7 @@ final class TalkinClient {
                                 java.util.Iterator<String> it = recentWelcomes.keySet().iterator();
                                 if (it.hasNext()) { it.next(); it.remove(); }
                             }
-                            boolean special = brain != null && brain.specialWelcome(from, e.text(8), e.text(10));
-                            if (special) {
-                                listener.onStatus("ترحيب خاص لـ " + from + " | الرتبة=[" + e.text(8)
-                                        + "] الصورة=[" + e.text(10) + "]", true);
-                            } else {
-                                say(BotEngine.getWelcomeMessage(from));
-                            }
+                            queueWelcomeCard(from, e.text(10), socket);
                         }
                     } else if (type.equals("user_left")) {
                         if (brain != null) brain.onLeave(from);
