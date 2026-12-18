@@ -36,3 +36,6 @@ Never place either API key in the Android APK or in public source code. Keep bot
 The Android client sends only likely questions to the Worker in automatic mode. A conservative Groq decision returns either a short Libyan Arabic reply or `type: "silent"`, so the bot does not answer every message or interrupt member-to-member conversations. Explicit `بوت ...` calls still receive normal answers.
 
 The app keeps a rolling context of the latest 8 room messages in memory only. This is temporary conversation context, not a permanent member profile, and is cleared when the app process restarts. Automatic replies are rate-limited per member and across the room. The Worker receives `auto: true`, the sender label, and this short context.
+
+
+The smart room gate also allows short room-wide greetings (for example, السلام عليكم and صباح الخير); personal greetings between two members remain ignored by the AI judge.
