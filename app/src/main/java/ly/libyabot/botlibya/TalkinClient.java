@@ -105,6 +105,7 @@ final class TalkinClient {
             stopped = true;
             welcomeExecutor.shutdownNow();
             if (pingTask != null) pingTask.cancel(false);
+            if (keepTask != null) keepTask.cancel(false);
             if (brain != null) brain.stopAnnounce();
             if (socket != null) {
                 sendTracked(socket, new Proto().put(1, "room_leave").put(6, room).bytes());
@@ -181,6 +182,7 @@ final class TalkinClient {
                     worker.schedule(new Runnable() { @Override public void run() {
                         if (!stopped && wire == socket) join(); } }, 3, TimeUnit.SECONDS);
                     if (pings) startPings(wire);
+                    startKeepAlive(wire);
                 } });
             }
             @Override public void onBinaryMessage(com.neovisionaries.ws.client.WebSocket w, final byte[] data) {
@@ -209,6 +211,19 @@ final class TalkinClient {
             }
         });
         wire.connect();
+    }
+
+    private ScheduledFuture<?> keepTask;
+
+    /**
+     * The server closes connections after ~150 s without an application frame from the client
+     * (WebSocket pings do not count), so send the same "ok" frame the official app uses.
+     */
+    private void startKeepAlive(final Wire w) {
+        if (keepTask != null) keepTask.cancel(false);
+        keepTask = worker.scheduleWithFixedDelay(new Runnable() { @Override public void run() {
+            if (!stopped && w == socket) send(new Proto().put(1, "ok").bytes());
+        } }, 45, 60, TimeUnit.SECONDS);
     }
 
     private ScheduledFuture<?> pingTask;
@@ -267,6 +282,7 @@ final class TalkinClient {
         socket = null;
         roomJoined = false;
         if (pingTask != null) pingTask.cancel(false);
+        if (keepTask != null) keepTask.cancel(false);
         if (brain != null) brain.stopAnnounce();
         listener.onStatus("انقطع: " + diagnostic + " — إعادة المحاولة بعد " + delay + " ث", false);
         worker.schedule(connectTask, delay, TimeUnit.SECONDS);
