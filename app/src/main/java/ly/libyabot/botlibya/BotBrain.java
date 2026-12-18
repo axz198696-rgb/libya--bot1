@@ -27,8 +27,12 @@ final class BotBrain {
         int announceMinutes = 0;
     }
 
-    private static final String HELP = "🤖 الأوامر: !quiz مسابقة | !guess تخمين | !dice !coin !luck | "
-            + "!joke !hikma | !top !points !بطاقتي | !حروف | !تحدي اسم | !time | !calc 2+3*4 | للمشرفين: !kick اسم  !ban اسم";
+    private static final String HELP = "🤖 أوامر البوت (بدون رموز):\n"
+            + "🎮 الألعاب: مسابقة | خمن | حروف | تحدي اسم | نرد | عملة | حظ\n"
+            + "🎉 الترفيه: نكتة | حكمة | انا | ذكائي | جمالي | حظي | قوتي\n"
+            + "⭐ النقاط: نقاط | بطاقتي | بطاقة اسم | المتصدرين\n"
+            + "🛠️ أخرى: وقت | احسب 2+3*4 | مساعدة\n"
+            + "👮 للمشرفين: طرد اسم | حظر اسم";
 
     private static final String[][] QUIZ = {
         {"ما عاصمة ليبيا؟", "طرابلس"},
@@ -109,7 +113,7 @@ final class BotBrain {
         if (t.isEmpty()) return false;
         boolean admin = isAdmin(role);
         if (!admin && hasBadWord(t)) { strike(from); return true; }
-        if (t.startsWith("!")) return command(from, admin, t);
+        if (isCommandMessage(t)) return command(from, admin, t);
         if (secret > 0 && t.matches("\\d{1,3}")) { guess(from, Integer.parseInt(t)); return true; }
         if (pendB != null && from.equalsIgnoreCase(pendB)) {
             String k = norm(t).replaceAll("^!", "").replaceAll("[!.؟?،,~\\s]+$", "");
@@ -170,9 +174,9 @@ final class BotBrain {
 
     /** Commands that make sense in a private chat. Returns the reply, or null if not a command. */
     String dmCommand(String from, String t) {
-        int sp = t.indexOf(' ');
-        String cmd = (sp < 0 ? t : t.substring(0, sp)).toLowerCase(Locale.ROOT);
-        String arg = sp < 0 ? "" : t.substring(sp + 1).trim();
+        String[] parsed = parseCommand(t);
+        String cmd = canonicalCommand(parsed[0]);
+        String arg = parsed[1];
         switch (cmd) {
             case "!time": return libyaTime();
             case "!calc": return calc(arg);
@@ -191,10 +195,65 @@ final class BotBrain {
 
     // ---- commands ----
 
-    private boolean command(String from, boolean admin, String t) {
+    // Arabic command aliases. English !commands remain supported for compatibility.
+    private static boolean isCommandMessage(String text) {
+        String[] p = parseCommand(text);
+        String c = p[0];
+        if (c.startsWith("!")) return true;
+        switch (c) {
+            case "مساعدة": case "الاوامر": case "الأوامر":
+            case "نرد": case "رمي": case "عملة": case "حظ":
+            case "نكتة": case "حكمة": case "وقت": case "احسب":
+            case "المتصدرين": case "نقاط": case "خمن": case "تخمين":
+            case "مسابقة": case "سؤال": case "تخطي": case "حروف": case "رتب":
+            case "تحدي": case "قبول": case "اقبل": case "رفض": case "ارفض":
+            case "بطاقتي": case "بطاقة": case "طرد": case "حظر":
+                return true;
+            default: return false;
+        }
+    }
+
+    private static String[] parseCommand(String text) {
+        String t = text == null ? "" : text.trim();
+        String lower = t.toLowerCase(Locale.ROOT);
+        if (lower.startsWith("فك حظر ")) return new String[]{"فك حظر", t.substring(7).trim()};
         int sp = t.indexOf(' ');
-        String cmd = (sp < 0 ? t : t.substring(0, sp)).toLowerCase(Locale.ROOT);
-        String arg = sp < 0 ? "" : t.substring(sp + 1).trim();
+        return new String[]{(sp < 0 ? t : t.substring(0, sp)).toLowerCase(Locale.ROOT),
+                sp < 0 ? "" : t.substring(sp + 1).trim()};
+    }
+
+    private static String canonicalCommand(String command) {
+        switch (command) {
+            case "مساعدة": case "الاوامر": case "الأوامر": return "!help";
+            case "نرد": case "رمي": return "!dice";
+            case "عملة": return "!coin";
+            case "حظ": return "!luck";
+            case "نكتة": return "!joke";
+            case "حكمة": return "!hikma";
+            case "وقت": return "!time";
+            case "احسب": return "!calc";
+            case "المتصدرين": return "!top";
+            case "نقاط": return "!points";
+            case "خمن": case "تخمين": return "!guess";
+            case "مسابقة": case "سؤال": return "!quiz";
+            case "تخطي": return "!skip";
+            case "حروف": case "رتب": return "!scramble";
+            case "تحدي": return "!duel";
+            case "قبول": case "اقبل": return "!accept";
+            case "رفض": case "ارفض": return "!decline";
+            case "بطاقتي": return "!card";
+            case "بطاقة": return "!بطاقة";
+            case "طرد": return "!kick";
+            case "حظر": return "!ban";
+            default: return command;
+        }
+    }
+
+
+    private boolean command(String from, boolean admin, String t) {
+        String[] parsed = parseCommand(t);
+        String cmd = canonicalCommand(parsed[0]);
+        String arg = parsed[1];
         switch (cmd) {
             case "!help": out.room(HELP); return true;
             case "!dice": out.room("🎲 " + from + " رمى النرد: " + (1 + rnd.nextInt(6))); return true;
@@ -232,10 +291,13 @@ final class BotBrain {
             case "!kick":
             case "!ban":
                 if (!admin) return true;
-                String target = arg.split("\\s+")[0];
-                if (target.isEmpty() || target.equalsIgnoreCase(self)) { out.room("اكتب: " + cmd + " اسم_العضو"); return true; }
+                String target = arg.trim().replaceFirst("^@", "").split("\\s+")[0];
+                if (target.isEmpty() || target.equalsIgnoreCase(self)) {
+                    out.room("اكتب الأمر ثم اسم العضو، مثال: " + (cmd.equals("!kick") ? "طرد محمد" : "حظر محمد"));
+                    return true;
+                }
                 if (cmd.equals("!kick")) out.kick(target); else out.ban(target);
-                out.room("✅ تم تنفيذ " + cmd + " على " + target);
+                out.room("✅ تم تنفيذ " + (cmd.equals("!kick") ? "الطرد" : "الحظر") + " على " + target);
                 return true;
             default: return false;
         }
@@ -585,7 +647,7 @@ final class BotBrain {
                 return b.getValue() - a.getValue();
             }
         });
-        if (list.isEmpty()) return "🏆 لا توجد نقاط بعد، جرّبوا !quiz أو !guess";
+        if (list.isEmpty()) return "🏆 لا توجد نقاط بعد، جرّبوا مسابقة أو خمن";
         StringBuilder sb = new StringBuilder("🏆 أفضل الأعضاء: ");
         for (int i = 0; i < Math.min(5, list.size()); i++)
             sb.append(i == 0 ? "" : " | ").append(i + 1).append(") ")
@@ -629,14 +691,14 @@ final class BotBrain {
     static String calc(String expr) {
         String s = expr.replace(" ", "").replace('×', '*').replace('÷', '/').replace('،', '.');
         for (char c = '٠'; c <= '٩'; c++) s = s.replace(c, (char) ('0' + (c - '٠')));
-        if (s.isEmpty() || s.length() > 60) return "اكتب مسألة مثل: !calc 2+3*4";
+        if (s.isEmpty() || s.length() > 60) return "اكتب مسألة مثل: احسب 2+3*4";
         try {
             int[] p = {0};
             double v = sum(s, p);
             if (p[0] != s.length() || Double.isNaN(v) || Double.isInfinite(v)) throw new IllegalArgumentException();
             return "🧮 = " + new BigDecimal(v).round(new MathContext(10)).stripTrailingZeros().toPlainString();
         } catch (RuntimeException e) {
-            return "المسألة غير صحيحة، مثال: !calc (2+3)*4";
+            return "المسألة غير صحيحة، مثال: احسب (2+3)*4";
         }
     }
 
