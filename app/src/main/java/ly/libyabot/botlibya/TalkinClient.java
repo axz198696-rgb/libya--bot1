@@ -460,6 +460,13 @@ final class TalkinClient {
         if (t.length() < 3 || t.length() > 350) return false;
         if (t.indexOf('?') >= 0 || t.indexOf('؟') >= 0) return true;
         String lower = t.toLowerCase(java.util.Locale.ROOT);
+        String greeting = lower.replaceAll("[!.,،؟?]+$", "").trim();
+        if (greeting.equals("السلام عليكم") || greeting.equals("سلام عليكم")
+                || greeting.equals("صباح الخير") || greeting.equals("مساء الخير")
+                || greeting.equals("مرحبا") || greeting.equals("مرحبتين")
+                || greeting.equals("هلا") || greeting.equals("اهلا")
+                || greeting.equals("أهلا") || greeting.equals("شن حالكم")
+                || greeting.equals("كيف حالكم")) return true;
         return lower.matches("(?s).*(?:^|\\s)(?:شنو|شن|كيف|علاش|ليش|وين|امتى|متى|منو|هل|كم|قداش|ممكن|تقدر|تعرف|شن رايك|شن رايكم)(?:\\s|$).*");
     }
 
