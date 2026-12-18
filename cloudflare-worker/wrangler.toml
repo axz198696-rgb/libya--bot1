@@ -1,0 +1,7 @@
+name = "bot-libya-ai"
+main = "worker.js"
+compatibility_date = "2026-12-19"
+keep_vars = true
+
+[ai]
+binding = "AI"
