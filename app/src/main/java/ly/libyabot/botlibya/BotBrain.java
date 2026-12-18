@@ -13,6 +13,7 @@ final class BotBrain {
         void dm(String to, String text);
         void kick(String user);
         void ban(String user);
+        void image(String url);
     }
 
     interface Store {
@@ -21,7 +22,8 @@ final class BotBrain {
     }
 
     static final class Config {
-        String farewell = "", dmReply = "", badWords = "", autoReplies = "", announce = "";
+        String farewell = "", dmReply = "", badWords = "", autoReplies = "", announce = "", special = "";
+        boolean specialPhoto = true;
         int announceMinutes = 0;
     }
 
@@ -498,6 +500,52 @@ final class BotBrain {
         add(from, 3);
         out.room("🏆 " + from + " فاز على " + (a ? duelB : duelA) + "! +3 نقاط (المجموع " + get(from) + ")");
         return true;
+    }
+
+    // ---- special welcome for listed members ----
+
+    private static final String DEFAULT_SPECIAL = "✦━━━━🌟━━━━✦|أهلاً وسهلاً بالنجم {name} 🌹|"
+            + "🏅 رتبتك في الغرفة: {role}|⭐ نقاطك: {points} — الترتيب: {rank}|✦━━━━🌟━━━━✦";
+
+    /** Sends the special welcome if this member is on the list. Returns true if it did. */
+    boolean specialWelcome(String name, String role, String avatar) {
+        remember(name);
+        String key = norm(name);
+        for (String line : cfg.special.split("\n")) {
+            String l = line.trim();
+            if (l.isEmpty()) continue;
+            int i = l.indexOf('=');
+            String who = norm(i < 0 ? l : l.substring(0, i)).replaceFirst("^@", "");
+            if (!who.equals(key)) continue;
+            String tpl = i < 0 || l.substring(i + 1).trim().isEmpty() ? DEFAULT_SPECIAL : l.substring(i + 1).trim();
+            if (cfg.specialPhoto && avatar != null && avatar.startsWith("http")) out.image(avatar);
+            out.room(tpl.replace("|", "\n").replace("{name}", name).replace("{role}", roleName(role))
+                    .replace("{points}", String.valueOf(get(name))).replace("{rank}", rankText(name)));
+            return true;
+        }
+        return false;
+    }
+
+    private static String roleName(String role) {
+        String r = role == null ? "" : role.trim().toLowerCase(Locale.ROOT);
+        switch (r) {
+            case "owner": case "creator": return "المالك";
+            case "admin": return "مشرف";
+            case "mod": case "moderator": return "مراقب";
+            case "member": return "عضو";
+            case "none": case "": return "زائر";
+            case "outcast": return "محظور";
+            default: return role;
+        }
+    }
+
+    private String rankText(String name) {
+        int pts = get(name), rank = 1, players = 0;
+        for (int v : points.values()) {
+            if (v > 0) players++;
+            if (v > pts) rank++;
+        }
+        return pts > 0 ? rank + " من " + players : "لا ترتيب بعد";
     }
 
     // ---- member card ----

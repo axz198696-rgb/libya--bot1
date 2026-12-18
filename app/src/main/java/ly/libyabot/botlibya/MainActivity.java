@@ -51,7 +51,8 @@ public class MainActivity extends Activity {
     private EditText password;
     private EditText room;
     private EditText roomPassword;
-    private EditText profileStatus, farewellField, dmReplyField, badWordsField, autoRepliesField,
+    private CheckBox specialPhoto;
+    private EditText specialField, profileStatus, farewellField, dmReplyField, badWordsField, autoRepliesField,
             announceField, announceMinField;
     private EditText welcome;
 
@@ -269,6 +270,16 @@ public class MainActivity extends Activity {
         announceField = featureInput(box, "نص الإعلان الدوري (فارغ = حكمة عشوائية)", "announce", false);
         announceMinField = featureInput(box, "كل كم دقيقة؟ (0 = إيقاف، الحد الأدنى 5)", "announceMin", false);
         announceMinField.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        box.addView(makeText("ترحيب خاص بأعضاء: سطر لكل عضو بصيغة اسم=الرسالة أو اسم فقط. "
+                + "استخدم | لسطر جديد، و{name} {role} {points} {rank}"));
+        specialField = featureInput(box, "مثال: abdo=أهلاً {name} | رتبتك {role}", "special", true);
+        specialPhoto = new CheckBox(this);
+        specialPhoto.setText("إرسال صورة العضو مع الترحيب الخاص");
+        specialPhoto.setTextColor(Color.WHITE);
+        specialPhoto.setButtonTintList(ColorStateList.valueOf(gold));
+        specialPhoto.setChecked(prefs.getBoolean("specialPhoto", true));
+        box.addView(specialPhoto);
+
         Button saveFeatures = makeButton("حفظ مزايا البوت");
         box.addView(saveFeatures);
         saveFeatures.setOnClickListener(v -> {
@@ -467,6 +478,8 @@ public class MainActivity extends Activity {
                 .putString("autoReplies", autoRepliesField.getText().toString())
                 .putString("announce", announceField.getText().toString())
                 .putString("announceMin", announceMinField.getText().toString())
+                .putString("special", specialField.getText().toString())
+                .putBoolean("specialPhoto", specialPhoto.isChecked())
                 .apply();
     }
 
@@ -477,6 +490,8 @@ public class MainActivity extends Activity {
         c.badWords = badWordsField.getText().toString();
         c.autoReplies = autoRepliesField.getText().toString();
         c.announce = announceField.getText().toString();
+        c.special = specialField.getText().toString();
+        c.specialPhoto = specialPhoto.isChecked();
         try { c.announceMinutes = Integer.parseInt(announceMinField.getText().toString().trim()); }
         catch (NumberFormatException e) { c.announceMinutes = 0; }
         return c;

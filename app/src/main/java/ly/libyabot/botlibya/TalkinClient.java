@@ -347,6 +347,9 @@ final class TalkinClient {
                 @Override public void kick(String u) {
                     send(new Proto().put(1, "room_admin").put(2, "kick").put(4, u).put(6, room).put(11, "none").bytes());
                 }
+                @Override public void image(String url) {
+                    send(new Proto().put(1, "room_message").put(2, "image").put(6, room).put(7, url).bytes());
+                }
                 @Override public void ban(String u) {
                     send(new Proto().put(1, "room_admin").put(2, "change_role").put(4, u).put(6, room).put(11, "outcast").bytes());
                 }
@@ -585,7 +588,13 @@ final class TalkinClient {
                                 java.util.Iterator<String> it = recentWelcomes.keySet().iterator();
                                 if (it.hasNext()) { it.next(); it.remove(); }
                             }
-                            say(BotEngine.getWelcomeMessage(from));
+                            boolean special = brain != null && brain.specialWelcome(from, e.text(8), e.text(10));
+                            if (special) {
+                                listener.onStatus("ترحيب خاص لـ " + from + " | الرتبة=[" + e.text(8)
+                                        + "] الصورة=[" + e.text(10) + "]", true);
+                            } else {
+                                say(BotEngine.getWelcomeMessage(from));
+                            }
                         }
                     } else if (type.equals("user_left")) {
                         if (brain != null) brain.onLeave(from);
