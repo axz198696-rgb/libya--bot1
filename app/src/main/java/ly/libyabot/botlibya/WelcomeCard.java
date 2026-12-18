@@ -31,8 +31,8 @@ final class WelcomeCard {
     private static final String UPLOAD_URL = "https://talkinchat.com/upload";
     private static final int MAX_AVATAR_BYTES = 4 * 1024 * 1024;
     private static final int MAX_UPLOAD_BYTES = 6 * 1024 * 1024;
-    private static final int WIDTH = 1000;
-    private static final int HEIGHT = 560;
+    private static final int WIDTH = 1200;
+    private static final int HEIGHT = 700;
     private static final int GOLD = Color.rgb(235, 190, 74);
     private static final int LIGHT_GOLD = Color.rgb(255, 224, 143);
 
@@ -44,7 +44,7 @@ final class WelcomeCard {
         Bitmap card = null;
         File file = null;
         try {
-            card = drawCard(username, avatar);
+            card = drawCard(username, room, avatar);
             file = new File(context.getCacheDir(), "welcome-" + UUID.randomUUID() + ".png");
             try (FileOutputStream out = new FileOutputStream(file)) {
                 if (!card.compress(Bitmap.CompressFormat.PNG, 100, out)) {
@@ -105,7 +105,7 @@ final class WelcomeCard {
         }
     }
 
-    private static Bitmap drawCard(String name, Bitmap avatar) {
+    private static Bitmap drawCard(String name, String room, Bitmap avatar) {
         Bitmap image = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(image);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
@@ -133,10 +133,10 @@ final class WelcomeCard {
         canvas.drawCircle(75, HEIGHT - 78, 7, p);
         canvas.drawCircle(WIDTH - 75, HEIGHT - 78, 7, p);
         p.setStrokeWidth(2);
-        canvas.drawLine(455, 115, 455, 445, p);
+        canvas.drawLine(570, 145, 570, 555, p);
 
         // Circular member avatar with a gold ring.
-        float cx = 250, cy = 280, radius = 158;
+        float cx = 300, cy = 350, radius = 195;
         p.setColor(GOLD);
         canvas.drawCircle(cx, cy, radius + 12, p);
         p.setColor(Color.rgb(12, 12, 14));
@@ -155,36 +155,42 @@ final class WelcomeCard {
             canvas.drawCircle(cx, cy, radius, p);
             p.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
             p.setTextAlign(Paint.Align.CENTER);
-            p.setTextSize(150);
+            p.setTextSize(175);
             p.setColor(LIGHT_GOLD);
             String initial = (name == null || name.trim().isEmpty()) ? "?" : name.trim().substring(0, 1);
-            canvas.drawText(initial, cx, cy + 52, p);
+            canvas.drawText(initial, cx, cy + 60, p);
         }
 
         p.setTextAlign(Paint.Align.RIGHT);
         p.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
         p.setColor(LIGHT_GOLD);
         p.setTextSize(38);
-        canvas.drawText("أهلاً وسهلاً بك", 900, 190, p);
+        canvas.drawText("أهلاً وسهلاً بك", 1100, 245, p);
 
         p.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         p.setColor(Color.WHITE);
-        p.setTextSize(58);
-        drawFitted(canvas, p, safeName(name), 900, 285, 420, 38);
+        p.setTextSize(68);
+        drawFitted(canvas, p, safeName(name), 1100, 365, 490, 42);
 
         p.setColor(GOLD);
-        p.setTextSize(52);
-        canvas.drawText("نورت الغرفة", 900, 385, p);
+        p.setTextSize(60);
+        canvas.drawText("نورت الغرفة", 1100, 485, p);
         p.setTextAlign(Paint.Align.LEFT);
-        p.setTextSize(48);
-        canvas.drawText("🌹", 500, 385, p);
+        p.setTextSize(56);
+        canvas.drawText("🌹", 650, 485, p);
 
         p.setTextAlign(Paint.Align.CENTER);
-        p.setColor(Color.rgb(190, 160, 100));
-        p.setTextSize(22);
-        p.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
-        canvas.drawText("BOT-LIBYA  •  أهلاً بك بين أهلك", WIDTH / 2f, 495, p);
+        p.setColor(LIGHT_GOLD);
+        p.setTextSize(34);
+        p.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        drawFitted(canvas, p, "الغرفة: " + safeRoom(room), WIDTH / 2f, 625, 980, 24);
         return image;
+    }
+
+    private static String safeRoom(String room) {
+        if (room == null || room.trim().isEmpty()) return "الغرفة";
+        String s = room.trim();
+        return s.length() > 48 ? s.substring(0, 47) + "…" : s;
     }
 
     private static String safeName(String name) {
