@@ -53,8 +53,8 @@ final class TalkinClient {
     private BotBrain brain;
     private final java.util.Set<Long> seen = new java.util.HashSet<>();
     private final java.util.LinkedHashMap<String, Long> recentWelcomes = new java.util.LinkedHashMap<>();
-    // Member-specific, one-minute window for the two-message publish command.
-    private final java.util.Map<String, Long> pendingPostRequests = new java.util.HashMap<>();
+    // Member-specific publish conversation; expires after one minute.
+    private final java.util.Map<String, PendingPostRequest> pendingPostRequests = new java.util.HashMap<>();
     private final java.util.Map<String, PendingAdminAction> pendingAdminActions = new java.util.HashMap<>();
     private final AccessControl access;
     private final PostBoard board;
@@ -643,6 +643,15 @@ final class TalkinClient {
         return null;
     }
 
+    private static final class PendingPostRequest {
+        String mode;
+        final long expiresAt;
+        PendingPostRequest(String mode, long expiresAt) {
+            this.mode = mode;
+            this.expiresAt = expiresAt;
+        }
+    }
+
     private static final class PendingAdminAction {
         final String action;
         final long expiresAt;
@@ -695,29 +704,62 @@ final class TalkinClient {
         if (handleRoomManagementCommand(from, incoming)) return;
 
         String senderKey = sender;
-        Long pendingUntil = pendingPostRequests.get(senderKey);
-        if (pendingUntil != null && pendingUntil >= now) {
+        PendingPostRequest pendingPost = pendingPostRequests.get(senderKey);
+        if (pendingPost != null && pendingPost.expiresAt < now) {
             pendingPostRequests.remove(senderKey);
-            if (!access.isVip(from)) {
-                reply("عذراً، النشر متاح لأعضاء VIP فقط.");
-            } else if (!incoming.equals("نشر") && !incoming.equals("!نشر")) {
-                say(board.publish(from, incoming));
-                listener.onStatus("استلم البوت نص النشر من " + from
-                        + " ووضعه للإرسال في الغرفة.", true);
-            } else {
-                reply("لم يتم نشر نص فارغ. اكتب «نشر» للبدء من جديد.");
+            pendingPost = null;
+        }
+        if (pendingPost != null) {
+            if (incoming.equals("إلغاء") || incoming.equals("الغاء")) {
+                pendingPostRequests.remove(senderKey);
+                reply("تم إلغاء طلب النشر.");
+                return;
             }
+            if (!access.isVip(from)) {
+                pendingPostRequests.remove(senderKey);
+                reply("عذراً، النشر متاح لأعضاء VIP فقط.");
+                return;
+            }
+            if ("choose".equals(pendingPost.mode)) {
+                String choice = BotBrain.norm(incoming);
+                if (choice.equals("1") || choice.equals("نص") || choice.equals("نصي")
+                        || choice.equals("رسالة") || choice.equals("رساله")) {
+                    pendingPost.mode = "text";
+                    reply(from + "، أرسل نص المنشور الآن خلال دقيقة. اكتب «إلغاء» للتراجع.");
+                } else if (choice.equals("2") || choice.equals("صورة") || choice.equals("صور")) {
+                    pendingPost.mode = "image";
+                    reply("تم اختيار الصورة. استقبال الصور من رسائل الغرفة يحتاج ربط حدث الصورة الوارد؛ هذا الجزء قيد التجهيز. اكتب «إلغاء» للتراجع.");
+                } else if (choice.equals("3") || choice.equals("صوت") || choice.equals("اغنية")
+                        || choice.equals("أغنية") || choice.equals("اغاني") || choice.equals("أغاني")) {
+                    pendingPost.mode = "audio";
+                    reply("تم اختيار الصوت. استقبال ونشر الصوت يحتاج تثبيت صيغة بروتوكول Talkinchat أولاً. اكتب «إلغاء» للتراجع.");
+                } else {
+                    reply("اختر نوع المنشور بإرسال: 1 نص، 2 صورة، 3 صوت. أو اكتب «إلغاء».");
+                }
+                return;
+            }
+            if ("text".equals(pendingPost.mode)) {
+                pendingPostRequests.remove(senderKey);
+                if (incoming.equals("نشر") || incoming.equals("!نشر")) {
+                    reply("أرسل نص المنشور أو اكتب «إلغاء».");
+                } else {
+                    say(board.publish(from, incoming));
+                    listener.onStatus("استلم البوت نص النشر من " + from
+                            + " ووضعه للإرسال في الغرفة.", true);
+                }
+                return;
+            }
+            // Media modes remain pending until their incoming protocol handlers are implemented.
             return;
         }
 
-        pendingPostRequests.remove(senderKey);
         if (incoming.equals("نشر") || incoming.equals("!نشر")) {
             if (!access.isVip(from)) {
                 reply("عذراً، النشر متاح لأعضاء VIP فقط.");
                 return;
             }
-            pendingPostRequests.put(senderKey, now + 60000L);
-            reply(from + "، اكتب نص المنشور الآن خلال دقيقة.");
+            pendingPostRequests.put(senderKey, new PendingPostRequest("choose", now + 60000L));
+            reply(from + "، اختر نوع المنشور خلال دقيقة:\n1- رسالة نصية\n2- صورة\n3- مقطع صوتي أو أغنية\nاكتب «إلغاء» للتراجع.");
             return;
         }
 
