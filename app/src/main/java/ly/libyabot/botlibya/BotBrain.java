@@ -29,6 +29,7 @@ final class BotBrain {
 
     private static final String HELP = "🤖 أوامر البوت (بدون رموز):\n"
             + "🎮 الألعاب: مسابقة | خمن | حروف | تحدي اسم | نرد | عملة | حظ\n"
+            + "🕹️ ألعاب الغرفة: ألعاب | حرب القبائل | القناص | مافيا | مبارزة | آخر الناجين | البحث عن الكنز | المزاد | ملك الغرفة | تحدي المعلومات | المحقق السري | اقتحام القلعة | الخائن\n"
             + "🎉 الترفيه: نكتة | حكمة | انا | ذكائي | جمالي | حظي | قوتي\n"
             + "⭐ النقاط: نقاط | بطاقتي | بطاقة اسم | المتصدرين\n"
             + "🛠️ أخرى: وقت | احسب 2+3*4 | مساعدة\n"
@@ -86,6 +87,7 @@ final class BotBrain {
     private long pendId, duelId;
     private boolean duelOn;
     private ScheduledFuture<?> announceTask;
+    private final GameHub games;
 
     BotBrain(Config cfg, Store store, Out out, ScheduledExecutorService worker, String self) {
         this.cfg = cfg;
@@ -102,7 +104,13 @@ final class BotBrain {
                     catch (NumberFormatException ignored) { }
                 }
             }
-        }
+        }        this.games = new GameHub(new GameHub.Out() {
+            @Override public void room(String text) { out.room(text); }
+            @Override public void dm(String user, String text) { out.dm(user, text); }
+        }, new GameHub.Points() {
+            @Override public int get(String user) { return BotBrain.this.get(user); }
+            @Override public void change(String user, int amount) { BotBrain.this.add(user, amount); }
+        }, worker);
     }
 
     // ---- events ----
@@ -113,6 +121,7 @@ final class BotBrain {
         if (t.isEmpty()) return false;
         boolean admin = isAdmin(role);
         if (!admin && hasBadWord(t)) { strike(from); return true; }
+        if (games.onText(from, t)) return true;
         if (isCommandMessage(t)) return command(from, admin, t);
         if (secret > 0 && t.matches("\\d{1,3}")) { guess(from, Integer.parseInt(t)); return true; }
         if (pendB != null && from.equalsIgnoreCase(pendB)) {
