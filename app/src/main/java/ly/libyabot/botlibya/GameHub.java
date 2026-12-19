@@ -92,8 +92,12 @@ final class GameHub {
         if (n.equals("قناص") || n.equals("القناص") || n.equals("ابدأ القناص")) {
             begin("sniper", from, "🎯 تحدي القناص بدأ! الرقم السري بين 1 و10. اكتب: طلق 5 (بدّل الرقم)."); secret=1+random.nextInt(10); return true;
         }
-        if (n.equals("مافيا") || n.equals("ابدأ مافيا")) {
+        if (n.equals("مافيا")) {
             begin("mafia", from, "🕶️ لعبة المافيا: يحتاج اللعب 4 أعضاء على الأقل. اكتب «انضم مافيا»، ثم «ابدأ المافيا»."); return true;
+        }
+        if (n.equals("ابدأ المافيا")) {
+            if (mode.equals("mafia")) return startSocial("mafia");
+            begin("mafia", from, "🕶️ لعبة المافيا: اكتب «انضم مافيا» لجمع اللاعبين، ثم «ابدأ المافيا»."); return true;
         }
         if (n.startsWith("مبارزة ") || n.startsWith("تحدي مبارزة ")) {
             begin("duel", from, "🥊 بدأت المبارزة بين " + from + " و" + textTarget(n) + ". اكتب «قبول المبارزة» للبدء.");
@@ -107,8 +111,9 @@ final class GameHub {
             begin("survivors", from, "🏝️ آخر الناجين! اكتب «انضم ناجين» ثم «ابدأ الجولة»؛ كل لاعب يحاول النجاة."); return true;
         }
         if (n.equals("كنز") || n.equals("البحث عن الكنز") || n.equals("ابدأ الكنز")) {
-            begin("treasure", from, "🗺️ بدأ البحث عن الكنز! " + pick(TREASURES)[0] + " (أول إجابة صحيحة تفوز).");
-            String[] q=lastTreasure; answer=q[1]; return true;
+            String[] q=pick(TREASURES);
+            begin("treasure", from, "🗺️ بدأ البحث عن الكنز! " + q[0] + " (أول إجابة صحيحة تفوز).");
+            answer=q[1]; return true;
         }
         if (n.equals("مزاد") || n.equals("المزاد")) {
             begin("auction", from, "🔨 بدأ المزاد! اكتب «زايد 10» للمزايدة بالنقاط. لإنهاء المزاد: انهاء المزاد.");
@@ -127,21 +132,18 @@ final class GameHub {
         if (n.equals("اقتحام القلعة") || n.equals("القلعة") || n.equals("ابدأ القلعة")) {
             begin("castle", from, "🏰 بدأ اقتحام القلعة! اختاروا «فريق احمر» للمهاجمين أو «فريق ازرق» للمدافعين. هجوم/تحصين ثم انهاء القلعة."); return true;
         }
-        if (n.equals("الخائن") || n.equals("ابدأ الخائن")) {
+        if (n.equals("الخائن")) {
             begin("traitor", from, "🗡️ لعبة الخائن: انضموا بكتابة «انضم الخائن»، ثم «ابدأ الخائن» لتوزيع الأدوار السرية."); return true;
         }
-        if (n.equals("ابدأ المافيا") && mode.equals("mafia")) return startSocial("mafia");
-        if (n.equals("ابدأ الخائن") && mode.equals("traitor")) return startSocial("traitor");
-        if (n.equals("ابدأ المافيا")) return startSocial("mafia");
-        if (n.equals("ابدأ الخائن")) return startSocial("traitor");
+        if (n.equals("ابدأ الخائن")) {
+            if (mode.equals("traitor")) return startSocial("traitor");
+            begin("traitor", from, "🗡️ لعبة الخائن: انضموا بكتابة «انضم الخائن»، ثم «ابدأ الخائن»."); return true;
+        }
         if (n.equals("ابدأ الجولة") && mode.equals("survivors")) return startSurvivors();
         if (n.equals("ابدأ الجولة") && mode.equals("duel")) return startDuel();
         if (n.equals("انهاء الحرب") && mode.equals("war")) return finishTeams("war");
         if ((n.equals("انهاء القلعة") || n.equals("انهاء الاقتحام")) && mode.equals("castle")) return finishTeams("castle");
         if (n.equals("انهاء المزاد") && mode.equals("auction")) return finishAuction();
-        if (n.equals("ابدأ المافيا") && mode.equals("mafia")) return startSocial("mafia");
-        if (n.equals("ابدأ الخائن") && mode.equals("traitor")) return startSocial("traitor");
-        if (n.equals("ابدأ الجولة") && mode.equals("survivors")) return startSurvivors();
         return false;
     }
 
@@ -310,7 +312,6 @@ final class GameHub {
     }
 
     private void askQuiz() { String[] q=pick(QUIZ); answer=q[1]; out.room("❓ "+q[0]); }
-    private String[] lastTreasure;
     private String[] pickCase() { String[] q=pick(CASES); answer=q[1]; return q; }
     private String[] pick(String[][] values) { return values[random.nextInt(values.length)]; }
     private String pick(String[] values) { return values[random.nextInt(values.length)]; }
