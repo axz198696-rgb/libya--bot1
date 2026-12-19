@@ -332,7 +332,9 @@ final class TalkinClient {
         if (text == null || text.isEmpty()) return;
         if (dmTarget == null) { say(text); return; }
         dmHandled = true;
-        send(new Proto().put(1, "chat_message").put(2, "text").put(4, dmTarget).put(5, text).bytes());
+        for (String part : TextChunks.split(text, TextChunks.MAX)) {
+            send(new Proto().put(1, "chat_message").put(2, "text").put(4, dmTarget).put(5, part).bytes());
+        }
     }
 
     /** Runs a private message as a command. Returns true if the bot answered or acted. */
@@ -397,7 +399,9 @@ final class TalkinClient {
     private void say(String text) {
         if (text == null || text.isEmpty()) return;
         if (dmTarget != null) dmHandled = true;
-        send(new Proto().put(1, "room_message").put(2, "text").put(6, room).put(5, text).bytes());
+        for (String part : TextChunks.split(text, TextChunks.MAX)) {
+            send(new Proto().put(1, "room_message").put(2, "text").put(6, room).put(5, part).bytes());
+        }
     }
 
     /**
@@ -407,37 +411,7 @@ final class TalkinClient {
      */
     private void sayLong(String text) {
         if (text == null || text.trim().isEmpty()) return;
-        String remaining = text.trim();
-        final int maxChunkLength = 300;
-
-        while (remaining.length() > maxChunkLength) {
-            int cut = remaining.lastIndexOf(' ', maxChunkLength);
-            int newlineCut = remaining.lastIndexOf('\n', maxChunkLength);
-            if (newlineCut > cut) cut = newlineCut;
-            if (cut < maxChunkLength / 2) cut = maxChunkLength;
-
-            // Never split a UTF-16 surrogate pair.
-            if (cut > 0 && cut < remaining.length()
-                    && Character.isHighSurrogate(remaining.charAt(cut - 1))
-                    && Character.isLowSurrogate(remaining.charAt(cut))) {
-                cut--;
-            }
-
-            String part = remaining.substring(0, cut).trim();
-            if (part.isEmpty()) {
-                cut = maxChunkLength;
-                if (cut < remaining.length()
-                        && Character.isHighSurrogate(remaining.charAt(cut - 1))
-                        && Character.isLowSurrogate(remaining.charAt(cut))) {
-                    cut--;
-                }
-                part = remaining.substring(0, cut);
-            }
-            say(part);
-            remaining = remaining.substring(cut).trim();
-        }
-
-        if (!remaining.isEmpty()) say(remaining);
+        say(text.trim());
     }
 
     /** Installs the room features (protection, games, replies). Safe to call again to change settings. */
@@ -448,7 +422,9 @@ final class TalkinClient {
             brain = new BotBrain(cfg, store, new BotBrain.Out() {
                 @Override public void room(String text) { say(text); }
                 @Override public void dm(String to, String text) {
-                    send(new Proto().put(1, "chat_message").put(2, "text").put(4, to).put(5, text).bytes());
+                    for (String part : TextChunks.split(text, TextChunks.MAX)) {
+                        send(new Proto().put(1, "chat_message").put(2, "text").put(4, to).put(5, part).bytes());
+                    }
                 }
                 @Override public void kick(String u) {
                     send(new Proto().put(1, "room_admin").put(2, "kick").put(4, u).put(6, room).put(11, "none").bytes());
