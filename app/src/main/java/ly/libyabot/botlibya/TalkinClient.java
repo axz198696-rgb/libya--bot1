@@ -493,6 +493,18 @@ final class TalkinClient {
         return t;
     }
 
+    /** Direct media requests should work without requiring the "بوت" prefix. */
+    private static boolean isMediaSearchCommand(String text) {
+        if (text == null) return false;
+        String value = text.trim().replaceFirst("^(?iu)(?:يا\\\\s*)?بوت(?:\\\\s+|[،,:.!؟?]+)", "").trim();
+        return value.matches("(?iu)^(?:ابحث(?:\\\\s+لي)?\\\\s+عن\\\\s+(?:صور|صورة|أغنية|اغنية|أغاني|اغاني|موسيقى)|"
+                + "دور(?:\\\\s+لي)?\\\\s+(?:على|عن)\\\\s+(?:صور|صورة|أغنية|اغنية|أغاني|اغاني|موسيقى)|"
+                + "هات(?:\\\\s+لي)?\\\\s+(?:صور|صورة)\\\\s+عن|نبي\\\\s+(?:صور|صورة)\\\\s+عن|"
+                + "هات(?:\\\\s+لي)?\\\\s+(?:رابط\\\\s+)?(?:أغنية|اغنية|أغاني|اغاني|موسيقى)|"
+                + "جيب(?:\\\\s+لي)?\\\\s+(?:أغنية|اغنية|أغاني|اغاني|موسيقى)|"
+                + "نبي\\\\s+(?:أغنية|اغنية|أغاني|اغاني|موسيقى)|صور\\\\s+عن|صورة\\\\s+عن|يوتيوب\\\\s+).+");
+    }
+
     /** Cheap local gate; the Worker makes the final decision before speaking. */
     private static boolean isAutoAiCandidate(String text) {
         if (text == null) return false;
@@ -708,6 +720,9 @@ final class TalkinClient {
         if (!dm) {
             String prompt = aiPrompt(incoming);
             boolean auto = false;
+            if (prompt == null && isMediaSearchCommand(incoming)) {
+                prompt = incoming;
+            }
             if (prompt == null && isAutoAiCandidate(incoming)) {
                 prompt = incoming;
                 auto = true;
