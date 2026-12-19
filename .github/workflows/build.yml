@@ -3,7 +3,7 @@ name: Build BOT-LIBYA APK
 on:
   workflow_dispatch:
   push:
-    branches: [ "main", "talkinchat-client", "feature/ai-image-tools", "feature/smart-libyan-conversation", "feature/web-search-youtube-links", "feature/twelve-room-games", "fix/ai-long-reply-chunking" ]
+    branches: [ "main", "talkinchat-client", "feature/ai-image-tools", "feature/smart-libyan-conversation", "feature/web-search-youtube-links", "feature/twelve-room-games", "fix/ai-long-reply-chunking", "cleanup/remove-selected-features" ]
 
 jobs:
   build:
