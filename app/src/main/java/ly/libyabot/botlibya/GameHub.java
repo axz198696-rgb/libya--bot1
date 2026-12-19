@@ -124,7 +124,7 @@ final class GameHub {
             askQuiz(); scheduleTimeout(60,"انتهى التحدي دون فائز. الإجابة: "+answer); return true;
         }
         if (n.equals("تحدي المعلومات") || n.equals("معلومات") || n.equals("ابدأ المعلومات")) {
-            begin("quiz", from, "📚 بدأ تحدي المعلومات! أول إجابة صحيحة تفوز."); askQuiz(); return true;
+            begin("quiz", from, "📚 بدأ تحدي المعلومات! أول إجابة صحيحة تفوز."); askQuiz(); scheduleTimeout(60,"انتهى التحدي دون فائز. الإجابة: "+answer); return true;
         }
         if (n.equals("المحقق السري") || n.equals("تحقيق") || n.equals("ابدأ التحقيق")) {
             begin("detective", from, "🕵️ قضية جديدة: " + pickCase()[0] + " — اكتب «حل القضية» ثم الحل."); scheduleTimeout(90,"أُغلقت القضية دون حل. الإجابة: "+answer); return true;
