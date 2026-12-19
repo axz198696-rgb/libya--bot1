@@ -493,16 +493,29 @@ final class TalkinClient {
         return t;
     }
 
-    /** Direct media requests should work without requiring the "بوت" prefix. */
+    /** Direct media requests work without requiring the "بوت" prefix. */
     private static boolean isMediaSearchCommand(String text) {
         if (text == null) return false;
-        String value = text.trim().replaceFirst("^(?iu)(?:يا\\\\s*)?بوت(?:\\\\s+|[،,:.!؟?]+)", "").trim();
-        return value.matches("(?iu)^(?:ابحث(?:\\\\s+لي)?\\\\s+عن\\\\s+(?:صور|صورة|أغنية|اغنية|أغاني|اغاني|موسيقى)|"
-                + "دور(?:\\\\s+لي)?\\\\s+(?:على|عن)\\\\s+(?:صور|صورة|أغنية|اغنية|أغاني|اغاني|موسيقى)|"
-                + "هات(?:\\\\s+لي)?\\\\s+(?:صور|صورة)\\\\s+عن|نبي\\\\s+(?:صور|صورة)\\\\s+عن|"
-                + "هات(?:\\\\s+لي)?\\\\s+(?:رابط\\\\s+)?(?:أغنية|اغنية|أغاني|اغاني|موسيقى)|"
-                + "جيب(?:\\\\s+لي)?\\\\s+(?:أغنية|اغنية|أغاني|اغاني|موسيقى)|"
-                + "نبي\\\\s+(?:أغنية|اغنية|أغاني|اغاني|موسيقى)|صور\\\\s+عن|صورة\\\\s+عن|يوتيوب\\\\s+).+");
+        String value = text.trim();
+        if (value.startsWith("يا بوت ")) value = value.substring(7).trim();
+        else if (value.startsWith("بوت ")) value = value.substring(4).trim();
+        return value.startsWith("ابحث عن صور ") || value.startsWith("ابحث لي عن صور ")
+                || value.startsWith("ابحث عن صورة ") || value.startsWith("ابحث لي عن صورة ")
+                || value.startsWith("دور على صور ") || value.startsWith("دور لي على صور ")
+                || value.startsWith("دور على صورة ") || value.startsWith("دور لي على صورة ")
+                || value.startsWith("هات صور عن ") || value.startsWith("هات لي صور عن ")
+                || value.startsWith("نبي صور عن ") || value.startsWith("صور عن ")
+                || value.startsWith("صورة عن ")
+                || value.startsWith("هات أغنية") || value.startsWith("هات اغنية")
+                || value.startsWith("هات أغاني") || value.startsWith("هات اغاني")
+                || value.startsWith("جيب أغنية") || value.startsWith("جيب اغنية")
+                || value.startsWith("ابحث عن أغنية") || value.startsWith("ابحث عن اغنية")
+                || value.startsWith("ابحث عن أغاني") || value.startsWith("ابحث عن اغاني")
+                || value.startsWith("نبي أغنية") || value.startsWith("نبي اغنية")
+                || value.startsWith("نبي أغاني") || value.startsWith("نبي اغاني")
+                || value.startsWith("دور على أغنية") || value.startsWith("دور على اغنية")
+                || value.startsWith("دور لي على أغنية") || value.startsWith("دور لي على اغنية")
+                || value.startsWith("يوتيوب ");
     }
 
     /** Cheap local gate; the Worker makes the final decision before speaking. */
