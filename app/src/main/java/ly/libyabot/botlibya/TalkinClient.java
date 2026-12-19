@@ -1,5 +1,6 @@
 package ly.libyabot.botlibya;
 
+import android.util.Base64;
 import android.content.Context;
 import android.content.SharedPreferences;
 import java.io.IOException;
