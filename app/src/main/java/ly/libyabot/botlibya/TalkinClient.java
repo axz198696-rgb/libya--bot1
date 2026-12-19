@@ -484,11 +484,12 @@ final class TalkinClient {
                 listener.onStatus("لم تُنشر الصورة: البوت ليس داخل الغرفة حالياً", false);
                 return;
             }
+            final Wire target = socket;
             try {
                 welcomeExecutor.execute(new Runnable() { @Override public void run() {
                     try {
                         final String url = RoomImageUpload.upload(image, mimeType, user, room);
-                        TalkinClient.this.run(socket, new Runnable() { @Override public void run() {
+                        TalkinClient.this.run(target, new Runnable() { @Override public void run() {
                             if (roomJoined && !stopped) {
                                 send(new Proto().put(1, "room_message").put(2, "image")
                                         .put(6, room).put(7, url).bytes());
@@ -496,7 +497,7 @@ final class TalkinClient {
                             }
                         }});
                     } catch (Exception error) {
-                        TalkinClient.this.run(socket, new Runnable() { @Override public void run() {
+                        TalkinClient.this.run(target, new Runnable() { @Override public void run() {
                             listener.onStatus("فشل رفع الصورة: " + error.getMessage(), false);
                         }});
                     }
