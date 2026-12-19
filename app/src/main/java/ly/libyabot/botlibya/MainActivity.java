@@ -18,14 +18,6 @@ import android.os.Build;
 import android.content.SharedPreferences;
 import android.util.Base64;
 
-import javax.net.ssl.SSLSocket;
-import javax.net.ssl.SSLSocketFactory;
-import javax.net.ssl.SSLParameters;
-
-import java.net.InetSocketAddress;
-import java.io.OutputStream;
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.security.KeyStore;
@@ -51,12 +43,7 @@ public class MainActivity extends Activity {
     private EditText password;
     private EditText room;
     private EditText roomPassword;
-    private CheckBox specialPhoto;
-    private EditText specialField, profileStatus, farewellField, dmReplyField, badWordsField, autoRepliesField,
-            announceField, announceMinField;
-    private EditText welcome;
-
-    private CheckBox autoWelcome;
+    private EditText profileStatus, badWordsField, announceField, announceMinField;
     private static TalkinClient client;
     private static MainActivity ui;
     private android.net.ConnectivityManager.NetworkCallback netCallback;
@@ -198,56 +185,9 @@ public class MainActivity extends Activity {
         roomPassword.setText(prefs.getString("roomPassword", ""));
         box.addView(roomPassword);
 
-        Button connect = makeButton("اختبار اتصال الخادم TLS");
-        box.addView(connect);
-        connect.setOnClickListener(v -> testTLS());
-
-        Button websocket = makeButton("اتصال WebSocket بالخادم");
-        box.addView(websocket);
-        websocket.setOnClickListener(v -> testWebSocket());
-
-        Button prepareMessage = makeButton("تجهيز رسالة اختبار للغرفة");
-        box.addView(prepareMessage);
-        prepareMessage.setOnClickListener(v -> prepareTestMessage());
-
-        Button httpTest = makeButton("اختبار HTTP");
-        box.addView(httpTest);
-        httpTest.setOnClickListener(v -> testHTTP());
-
-        Button disconnect = makeButton("قطع اتصال WebSocket");
-        box.addView(disconnect);
-        disconnect.setOnClickListener(v -> {
-            if (talkinchatConnection != null) {
-                talkinchatConnection.disconnect();
-            } else {
-                status.setText("● غير متصل");
-                status.setTextColor(Color.RED);
-            }
-            addLog("تم طلب قطع اتصال WebSocket.");
-        });
-
         welcomeAnchor = addSectionAnchor();
         addSpace();
-        box.addView(makeText("الترحيب وحالة الحساب"));
-
-
-        welcome = makeInput("رسالة الترحيب");
-        welcome.setText(
-            prefs.getString(
-                "welcome",
-                "أهلاً وسهلاً بك في غرفة ليبيا 🌹"
-            )
-        );
-        box.addView(welcome);
-
-        autoWelcome = new CheckBox(this);
-        autoWelcome.setText("تشغيل الترحيب التلقائي");
-        autoWelcome.setTextColor(Color.WHITE);
-        autoWelcome.setButtonTintList(ColorStateList.valueOf(gold));
-        autoWelcome.setChecked(
-            prefs.getBoolean("autoWelcome", false)
-        );
-        box.addView(autoWelcome);
+        box.addView(makeText("حالة الحساب"));
 
         box.addView(makeText("حالة حساب البوت (تظهر في ملفه الشخصي)"));
         profileStatus = makeInput("اكتب الحالة هنا");
@@ -263,22 +203,10 @@ public class MainActivity extends Activity {
         });
 
         box.addView(makeText("مزايا البوت (اتركها فارغة لتعطيلها). استخدم {name} لاسم العضو"));
-        farewellField = featureInput(box, "رسالة وداع عند خروج عضو", "farewell", false);
-        dmReplyField = featureInput(box, "رد تلقائي على الرسائل الخاصة", "dmReply", false);
         badWordsField = featureInput(box, "كلمات ممنوعة (مفصولة بفاصلة)", "badWords", true);
-        autoRepliesField = featureInput(box, "ردود تلقائية: سطر لكل رد بصيغة كلمة=الرد", "autoReplies", true);
         announceField = featureInput(box, "نص الإعلان الدوري (فارغ = حكمة عشوائية)", "announce", false);
         announceMinField = featureInput(box, "كل كم دقيقة؟ (0 = إيقاف، الحد الأدنى 5)", "announceMin", false);
         announceMinField.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-        box.addView(makeText("ترحيب خاص بأعضاء: سطر لكل عضو بصيغة اسم=الرسالة أو اسم فقط. "
-                + "استخدم | لسطر جديد، و{name} {role} {points} {rank}"));
-        specialField = featureInput(box, "مثال: abdo=أهلاً {name} | رتبتك {role}", "special", true);
-        specialPhoto = new CheckBox(this);
-        specialPhoto.setText("إرسال صورة العضو مع الترحيب الخاص");
-        specialPhoto.setTextColor(Color.WHITE);
-        specialPhoto.setButtonTintList(ColorStateList.valueOf(gold));
-        specialPhoto.setChecked(prefs.getBoolean("specialPhoto", true));
-        box.addView(specialPhoto);
 
         Button saveFeatures = makeButton("حفظ مزايا البوت");
         box.addView(saveFeatures);
@@ -311,19 +239,6 @@ public class MainActivity extends Activity {
         Button stopBot = makeButton("إيقاف البوت");
         box.addView(stopBot);
         stopBot.setOnClickListener(v -> stopBot());
-
-        Button saveWelcome = makeButton("حفظ إعدادات الترحيب");
-        box.addView(saveWelcome);
-
-        saveWelcome.setOnClickListener(v -> {
-            prefs.edit()
-                .putString("welcome", welcome.getText().toString())
-                .putBoolean("autoWelcome", autoWelcome.isChecked())
-                .apply();
-            applyWelcome();
-
-            addLog("تم حفظ إعدادات الترحيب محلياً.");
-        });
 
         publishAnchor = addSectionAnchor();
         addSpace();
@@ -383,7 +298,7 @@ public class MainActivity extends Activity {
 
     /** Adds a compact dashboard navigation row without changing the existing controls. */
     private void addDashboardNavigation() {
-        addNavigationRow("الحساب والاتصال", 1, "الترحيب والحالة", 2);
+        addNavigationRow("الحساب والاتصال", 1, "حالة الحساب", 2);
         addNavigationRow("النشر النصي", 3, "سجل النشاط", 4);
     }
 
@@ -449,7 +364,6 @@ public class MainActivity extends Activity {
             return;
         }
         stopBot();
-        applyWelcome();
 
         String deviceId = android.provider.Settings.Secure.getString(
                 getContentResolver(), android.provider.Settings.Secure.ANDROID_ID);
@@ -488,26 +402,16 @@ public class MainActivity extends Activity {
 
     private void saveFeatures() {
         prefs.edit()
-                .putString("farewell", farewellField.getText().toString())
-                .putString("dmReply", dmReplyField.getText().toString())
                 .putString("badWords", badWordsField.getText().toString())
-                .putString("autoReplies", autoRepliesField.getText().toString())
                 .putString("announce", announceField.getText().toString())
                 .putString("announceMin", announceMinField.getText().toString())
-                .putString("special", specialField.getText().toString())
-                .putBoolean("specialPhoto", specialPhoto.isChecked())
                 .apply();
     }
 
     private BotBrain.Config brainConfig() {
         BotBrain.Config c = new BotBrain.Config();
-        c.farewell = farewellField.getText().toString();
-        c.dmReply = dmReplyField.getText().toString();
         c.badWords = badWordsField.getText().toString();
-        c.autoReplies = autoRepliesField.getText().toString();
         c.announce = announceField.getText().toString();
-        c.special = specialField.getText().toString();
-        c.specialPhoto = specialPhoto.isChecked();
         try { c.announceMinutes = Integer.parseInt(announceMinField.getText().toString().trim()); }
         catch (NumberFormatException e) { c.announceMinutes = 0; }
         return c;
@@ -566,18 +470,10 @@ public class MainActivity extends Activity {
         stopService(new android.content.Intent(this, BotService.class));
     }
 
-    private void applyWelcome() {
-        BotEngine.setWelcomeMessage(welcome.getText().toString());
-        BotEngine.setWelcomeEnabled(autoWelcome.isChecked());
-    }
 
     @Override
     protected void onDestroy() {
         if (ui == this) ui = null;
-        if (talkinchatConnection != null) {
-            talkinchatConnection.shutdown();
-            talkinchatConnection = null;
-        }
         try {
             unregisterReceiver(screenTextReceiver);
         } catch (IllegalArgumentException ignored) {
@@ -585,17 +481,6 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 
-    private void prepareTestMessage() {
-        String message = "رسالة اختبار من BOT-LIBYA";
-        Intent command = new Intent(
-            TalkinchatAccessibilityService.ACTION_FILL_COMPOSER
-        );
-        command.setPackage(getPackageName());
-        command.putExtra(TalkinchatAccessibilityService.EXTRA_MESSAGE, message);
-        sendBroadcast(command);
-        addLog("أرسلنا طلب تجهيز رسالة إلى خدمة إمكانية الوصول.");
-        Toast.makeText(this, "افتح Talkinchat على الغرفة أولاً", Toast.LENGTH_LONG).show();
-    }
 
     private static final String PASSWORD_KEY_ALIAS = "botlibya_password_key";
 
@@ -672,206 +557,8 @@ public class MainActivity extends Activity {
         ).show();
     }
 
-    private void testTLS() {
 
-        status.setText("● جاري اختبار TLS...");
-        status.setTextColor(gold);
 
-        addLog("بدء اختبار chatp.net:5335");
-
-        new Thread(() -> {
-
-            SSLSocket socket = null;
-
-            try {
-
-                SSLSocketFactory factory =
-                    (SSLSocketFactory) SSLSocketFactory.getDefault();
-
-                socket = (SSLSocket) factory.createSocket();
-
-                socket.connect(
-                    new InetSocketAddress("chatp.net", 5335),
-                    10000
-                );
-
-                socket.setSoTimeout(5000);
-                socket.startHandshake();
-
-                String protocol = socket.getSession().getProtocol();
-                String cipher = socket.getSession().getCipherSuite();
-
-                runOnUiThread(() -> {
-                    status.setText("● اتصال TLS ناجح");
-                    status.setTextColor(Color.GREEN);
-                    addLog("TLS: " + protocol);
-                    addLog("Cipher: " + cipher);
-                    addLog("هذا لا يعني تسجيل الدخول أو دخول الغرفة.");
-                });
-
-            } catch (Exception e) {
-
-                runOnUiThread(() -> {
-                    status.setText("● فشل TLS");
-                    status.setTextColor(Color.RED);
-                    addLog("خطأ TLS: " + e.getMessage());
-                });
-
-            } finally {
-
-                try {
-                    if (socket != null) socket.close();
-                } catch (Exception ignored) {}
-            }
-
-        }).start();
-    }
-
-    private void testWebSocket() {
-        if (talkinchatConnection != null &&
-                talkinchatConnection.isConnectingOrConnected()) {
-            addLog("الاتصال جارٍ بالفعل أو متصل.");
-            return;
-        }
-
-        talkinchatConnection = new TalkinchatConnection(
-                new TalkinchatConnection.Listener() {
-                    @Override
-                    public void onConnecting() {
-                        runOnUiThread(() -> {
-                            status.setText("● جاري الاتصال عبر WebSocket...");
-                            status.setTextColor(gold);
-                            addLog("بدء اتصال WSS مع chatp.net:5333/server");
-                        });
-                    }
-
-                    @Override
-                    public void onConnected(String message) {
-                        runOnUiThread(() -> {
-                            status.setText("● WebSocket متصل");
-                            status.setTextColor(Color.GREEN);
-                            addLog(message);
-                            addLog("نجاح الاتصال لا يعني تسجيل الدخول أو دخول غرفة.");
-                        });
-                    }
-
-                    @Override
-                    public void onTextMessage(String text) {
-                        runOnUiThread(() -> addLog("رسالة نصية: " + text));
-                    }
-
-                    @Override
-                    public void onBinaryMessage(byte[] data) {
-                        runOnUiThread(() ->
-                                addLog("وصلت رسالة Binary بحجم " + data.length + " بايت."));
-                    }
-
-                    @Override
-                    public void onDisconnected(String reason) {
-                        runOnUiThread(() -> {
-                            status.setText("● غير متصل");
-                            status.setTextColor(Color.RED);
-                            addLog(reason);
-                        });
-                    }
-
-                    @Override
-                    public void onError(String message) {
-                        runOnUiThread(() -> {
-                            status.setText("● فشل اتصال WebSocket");
-                            status.setTextColor(Color.RED);
-                            addLog("خطأ الاتصال: " + message);
-                        });
-                    }
-                }
-        );
-
-        talkinchatConnection.connect();
-    }
-
-    private void testHTTP() {
-
-        status.setText("● جاري اختبار HTTP...");
-        status.setTextColor(gold);
-
-        addLog("بدء اختبار HTTP على chatp.net:5333");
-
-        new Thread(() -> {
-
-            SSLSocket socket = null;
-
-            try {
-
-                SSLSocketFactory factory =
-                    (SSLSocketFactory) SSLSocketFactory.getDefault();
-
-                socket = (SSLSocket) factory.createSocket();
-
-                socket.connect(
-                    new InetSocketAddress("chatp.net", 5333),
-                    10000
-                );
-
-                socket.setSoTimeout(10000);
-
-                SSLParameters parameters = socket.getSSLParameters();
-                parameters.setEndpointIdentificationAlgorithm("HTTPS");
-                socket.setSSLParameters(parameters);
-
-                socket.startHandshake();
-
-                String request =
-                    "GET / HTTP/1.1\r\n" +
-                    "Host: chatp.net:5333\r\n" +
-                    "Connection: close\r\n" +
-                    "\r\n";
-
-                OutputStream output = socket.getOutputStream();
-
-                output.write(
-                    request.getBytes(StandardCharsets.UTF_8)
-                );
-                output.flush();
-
-                BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(
-                        socket.getInputStream(),
-                        StandardCharsets.UTF_8
-                    )
-                );
-
-                String response = reader.readLine();
-
-                if (response == null) {
-                    throw new Exception("لم تصل استجابة HTTP.");
-                }
-
-                final String result = response;
-
-                runOnUiThread(() -> {
-                    addLog("HTTP: " + result);
-                    status.setText("● وصل رد HTTP من الخادم");
-                    status.setTextColor(Color.GREEN);
-                    addLog("هذا اختبار HTTP فقط وليس تسجيل دخول.");
-                });
-
-            } catch (Exception e) {
-
-                runOnUiThread(() -> {
-                    status.setText("● فشل اختبار HTTP");
-                    status.setTextColor(Color.RED);
-                    addLog("خطأ HTTP: " + e.getMessage());
-                });
-
-            } finally {
-
-                try {
-                    if (socket != null) socket.close();
-                } catch (Exception ignored) {}
-            }
-
-        }).start();
-    }
 
     private EditText makeInput(String hint) {
 
