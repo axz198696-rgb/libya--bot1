@@ -476,6 +476,35 @@ final class TalkinClient {
         }});
     }
 
+    /** Uploads and publishes a user-selected image using the existing Talkinchat image endpoint. */
+    void publishImage(final byte[] image, final String mimeType) {
+        if (image == null || image.length == 0 || worker.isShutdown()) return;
+        worker.execute(new Runnable() { @Override public void run() {
+            if (stopped || !roomJoined || socket == null) {
+                listener.onStatus("لم تُنشر الصورة: البوت ليس داخل الغرفة حالياً", false);
+                return;
+            }
+            try {
+                welcomeExecutor.execute(new Runnable() { @Override public void run() {
+                    try {
+                        final String url = RoomImageUpload.upload(image, mimeType, user, room);
+                        TalkinClient.this.run(socket, new Runnable() { @Override public void run() {
+                            if (roomJoined && !stopped) {
+                                send(new Proto().put(1, "room_message").put(2, "image")
+                                        .put(6, room).put(7, url).bytes());
+                                listener.onStatus("تم رفع الصورة وإضافة طلب نشرها إلى الغرفة", true);
+                            }
+                        }});
+                    } catch (Exception error) {
+                        TalkinClient.this.run(socket, new Runnable() { @Override public void run() {
+                            listener.onStatus("فشل رفع الصورة: " + error.getMessage(), false);
+                        }});
+                    }
+                }});
+            } catch (RejectedExecutionException ignored) { }
+        }});
+    }
+
     /** Extracts an explicit call such as "بوت ..." or "يا بوت ...". */
     private static String aiPrompt(String text) {
         if (text == null) return null;
