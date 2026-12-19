@@ -33,7 +33,7 @@ public class MainActivity extends Activity {
     private LinearLayout box;
     private ScrollView mainScroll;
     private View accountAnchor;
-    private View welcomeAnchor;
+    private View statusAnchor;
     private View publishAnchor;
     private View logAnchor;
     private TextView status;
@@ -184,7 +184,7 @@ public class MainActivity extends Activity {
         roomPassword.setText(prefs.getString("roomPassword", ""));
         box.addView(roomPassword);
 
-        welcomeAnchor = addSectionAnchor();
+        statusAnchor = addSectionAnchor();
         addSpace();
         box.addView(makeText("حالة الحساب"));
 
@@ -304,7 +304,7 @@ public class MainActivity extends Activity {
     private View sectionAnchor(int section) {
         switch (section) {
             case 1: return accountAnchor;
-            case 2: return welcomeAnchor;
+            case 2: return statusAnchor;
             case 3: return publishAnchor;
             case 4: return logAnchor;
             default: return null;
