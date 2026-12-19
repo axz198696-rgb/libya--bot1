@@ -90,7 +90,7 @@ final class GameHub {
             begin("war", from, "⚔️ بدأت حرب القبائل! اكتب «فريق احمر» أو «فريق ازرق» للانضمام، ثم هجوم أو دفاع. لإنهائها: انهاء الحرب."); return true;
         }
         if (n.equals("قناص") || n.equals("القناص") || n.equals("ابدأ القناص")) {
-            begin("sniper", from, "🎯 تحدي القناص بدأ! الرقم السري بين 1 و10. اكتب: طلق 5 (بدّل الرقم)."); secret=1+random.nextInt(10); return true;
+            begin("sniper", from, "🎯 تحدي القناص بدأ! الرقم السري بين 1 و10. اكتب: طلق 5 (بدّل الرقم)."); secret=1+random.nextInt(10); scheduleTimeout(60,"انتهى وقت القناص دون إصابة الهدف."); return true;
         }
         if (n.equals("مافيا")) {
             begin("mafia", from, "🕶️ لعبة المافيا: يحتاج اللعب 4 أعضاء على الأقل. اكتب «انضم مافيا»، ثم «ابدأ المافيا»."); return true;
@@ -113,21 +113,21 @@ final class GameHub {
         if (n.equals("كنز") || n.equals("البحث عن الكنز") || n.equals("ابدأ الكنز")) {
             String[] q=pick(TREASURES);
             begin("treasure", from, "🗺️ بدأ البحث عن الكنز! " + q[0] + " (أول إجابة صحيحة تفوز).");
-            answer=q[1]; return true;
+            answer=q[1]; scheduleTimeout(60,"انتهى وقت البحث عن الكنز. الإجابة كانت: "+answer); return true;
         }
         if (n.equals("مزاد") || n.equals("المزاد")) {
             begin("auction", from, "🔨 بدأ المزاد! اكتب «زايد 10» للمزايدة بالنقاط. لإنهاء المزاد: انهاء المزاد.");
-            item=pick(new String[]{"درع ذهبي","تاج الغرفة","كنز نادر","وسام البطل","سيف أسطوري"}); out.room("🎁 المعروض: "+item+" — أعلى مزايدة تبدأ من نقطة واحدة."); return true;
+            item=pick(new String[]{"درع ذهبي","تاج الغرفة","كنز نادر","وسام البطل","سيف أسطوري"}); out.room("🎁 المعروض: "+item+" — أعلى مزايدة تبدأ من نقطة واحدة."); scheduleTimeout(90,"انتهى وقت المزاد."); return true;
         }
         if (n.equals("ملك الغرفة") || n.equals("ابدأ ملك الغرفة")) {
             begin("king", from, "👑 تحدي ملك الغرفة! أول من يحل السؤال يفوز باللقب والنقاط.");
-            askQuiz(); return true;
+            askQuiz(); scheduleTimeout(60,"انتهى التحدي دون فائز. الإجابة: "+answer); return true;
         }
         if (n.equals("تحدي المعلومات") || n.equals("معلومات") || n.equals("ابدأ المعلومات")) {
             begin("quiz", from, "📚 بدأ تحدي المعلومات! أول إجابة صحيحة تفوز."); askQuiz(); return true;
         }
         if (n.equals("المحقق السري") || n.equals("تحقيق") || n.equals("ابدأ التحقيق")) {
-            begin("detective", from, "🕵️ قضية جديدة: " + pickCase()[0] + " — اكتب «حل القضية» ثم الحل."); return true;
+            begin("detective", from, "🕵️ قضية جديدة: " + pickCase()[0] + " — اكتب «حل القضية» ثم الحل."); scheduleTimeout(90,"أُغلقت القضية دون حل. الإجابة: "+answer); return true;
         }
         if (n.equals("اقتحام القلعة") || n.equals("القلعة") || n.equals("ابدأ القلعة")) {
             begin("castle", from, "🏰 بدأ اقتحام القلعة! اختاروا «فريق احمر» للمهاجمين أو «فريق ازرق» للمدافعين. هجوم/تحصين ثم انهاء القلعة."); return true;
