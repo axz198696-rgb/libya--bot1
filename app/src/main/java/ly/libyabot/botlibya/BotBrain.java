@@ -122,7 +122,7 @@ final class BotBrain {
         if (t.isEmpty()) return false;
         boolean admin = isAdmin(role);
         if (!admin && hasBadWord(t)) { strike(from); return true; }
-        if (games.onText(from, t)) return true;
+        // TEMP DIAGNOSTIC: game dispatch disabled to isolate room-entry disconnects.
         if (isCommandMessage(t)) return command(from, admin, t);
         if (secret > 0 && t.matches("\\d{1,3}")) { guess(from, Integer.parseInt(t)); return true; }
         if (pendB != null && from.equalsIgnoreCase(pendB)) {
