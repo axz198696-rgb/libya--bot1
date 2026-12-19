@@ -41,14 +41,20 @@ The app keeps a rolling context of the latest 8 room messages in memory only. Th
 The smart room gate also allows short room-wide greetings (for example, السلام عليكم and صباح الخير); personal greetings between two members remain ignored by the AI judge.
 
 
-## Web search and YouTube music links
+## Web, music, and image search
 
-Explicit commands can search the web and return up to five HTTPS results with short snippets:
+Explicit web-search commands return up to five HTTPS results with short snippets:
 - `بوت ابحث عن تاريخ مدينة ترهونة`
 
-Music commands return a YouTube search-results link, not a downloaded audio file:
-- `بوت هات رابط أغنية ليبية`
-- `بوت هات أغنية للفنان كذا`
+Music search looks up up to five matching tracks through Deezer, including artist/title, a legal 30-second preview link when supplied, and the official Deezer track page. It also includes a YouTube search link. It does not download full songs:
+- `هات أغنية للفنان كذا`
+- `ابحث عن أغاني ليبية`
+- `دور على موسيقى هادئة`
 - `بوت يوتيوب أغاني ليبية`
 
-Web search uses DuckDuckGo's public HTML endpoint and may need adjustment if its response format changes. YouTube links open the search results so the user can choose the exact song or version.
+Image search returns an image in the room, credits its Pixabay contributor, and includes the source page:
+- `ابحث عن صور غروب الشمس`
+- `هات صور عن مدينة طرابلس`
+- `بوت ابحث عن صور طبيعة`
+
+These media commands work with or without the `بوت` prefix. Image search requires the existing Pixabay API secret and uses a 24-hour cache. Web search uses DuckDuckGo's public HTML endpoint and may need adjustment if its response format changes.
