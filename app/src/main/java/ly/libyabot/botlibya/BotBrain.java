@@ -1,19 +1,16 @@
 package ly.libyabot.botlibya;
 
-import java.math.BigDecimal;
-import java.math.MathContext;
 import java.text.SimpleDateFormat;
 import java.util.*;
 import java.util.concurrent.*;
 
-/** Room features: protection, games, quiz, points, auto replies. Runs on the client's worker thread. */
+/** Room features: protection, remaining games and points. Runs on the client's worker thread. */
 final class BotBrain {
     interface Out {
         void room(String text);
         void dm(String to, String text);
         void kick(String user);
         void ban(String user);
-        void image(String url);
     }
 
     interface Store {
@@ -22,35 +19,18 @@ final class BotBrain {
     }
 
     static final class Config {
-        String farewell = "", dmReply = "", badWords = "", autoReplies = "", announce = "", special = "";
-        boolean specialPhoto = true;
+        String badWords = "", announce = "";
         int announceMinutes = 0;
     }
 
-    private static final String HELP = "🤖 أوامر البوت (بدون رموز):\n"
-            + "🎮 الألعاب: مسابقة | خمن | حروف | تحدي اسم | نرد | عملة | حظ\n"
-            + "🕹️ ألعاب الغرفة: ألعاب | حرب القبائل | القناص | مافيا | مبارزة | آخر الناجين | البحث عن الكنز | المزاد | ملك الغرفة | تحدي المعلومات | المحقق السري | اقتحام القلعة | الخائن\n"
-            + "🎉 الترفيه: نكتة | حكمة | انا | ذكائي | جمالي | حظي | قوتي\n"
-            + "⭐ النقاط: نقاط | بطاقتي | بطاقة اسم | المتصدرين\n"
-            + "🛠️ أخرى: وقت | احسب 2+3*4 | مساعدة\n"
+    private static final String HELP = "🤖 أوامر البوت (بدون رموز):\\n"
+            + "🎮 الألعاب: حروف | نرد | عملة | حظ\\n"
+            + "🕹️ ألعاب الغرفة: ألعاب | حرب القبائل | القناص | مافيا | مبارزة | آخر الناجين | البحث عن الكنز | المزاد | ملك الغرفة | تحدي المعلومات | المحقق السري | اقتحام القلعة | الخائن\\n"
+            + "🎉 الترفيه: نكتة | حكمة | انا | ذكائي | جمالي | حظي | قوتي\\n"
+            + "⭐ النقاط: نقاط | بطاقتي | بطاقة اسم | المتصدرين\\n"
+            + "🛠️ أخرى: وقت | مساعدة\\n"
             + "👮 للمشرفين: طرد اسم | حظر اسم";
 
-    private static final String[][] QUIZ = {
-        {"ما عاصمة ليبيا؟", "طرابلس"},
-        {"ما العملة الرسمية في ليبيا؟", "الدينار", "دينار"},
-        {"ما أكبر دولة عربية مساحة؟", "الجزائر"},
-        {"ما أطول نهر في العالم؟", "النيل"},
-        {"ما أكبر كوكب في المجموعة الشمسية؟", "المشتري"},
-        {"كم عدد ألوان قوس قزح؟", "7", "سبعة", "سبع"},
-        {"ما أكبر صحراء حارة في العالم؟", "الصحراء الكبرى", "الصحراء الكبري"},
-        {"ما عاصمة مصر؟", "القاهرة"},
-        {"ما ناتج 12 × 12؟", "144"},
-        {"ما الحيوان الملقب بملك الغابة؟", "الاسد", "أسد"},
-        {"ما عاصمة تونس؟", "تونس"},
-        {"في أي شهر هجري يصوم المسلمون؟", "رمضان"},
-        {"كم عدد أيام الأسبوع؟", "7", "سبعة", "سبع"},
-        {"ما أصغر قارة مساحة؟", "استراليا", "اوقيانوسيا"},
-    };
     private static final String[] JOKES = {
         "قال المعلم: ما أسرع وسيلة نقل؟ قال الطالب: الشائعة يا أستاذ! 😄",
         "قال الأب لابنه: كيف الامتحانات؟ قال: ممتاز، ستفاجأ بالنتيجة. وفوجئ فعلاً 😅",
@@ -78,14 +58,8 @@ final class BotBrain {
     private final Map<String, Integer> points = new HashMap<>();
     private final Map<String, Integer> strikes = new HashMap<>();
     private final Map<String, Long> cooldown = new HashMap<>();
-    private int quiz = -1;
-    private long quizId;
-    private int secret;
     private String scrWord = null, scrShown = "";
     private long scrId;
-    private String pendA, pendB, duelA, duelB, duelAnswer;
-    private long pendId, duelId;
-    private boolean duelOn;
     private ScheduledFuture<?> announceTask;
     private final GameHub games;
     private boolean warGameActive;
@@ -142,18 +116,9 @@ final class BotBrain {
             }
         }
         if (isCommandMessage(t)) return command(from, admin, t);
-        if (secret > 0 && t.matches("\\d{1,3}")) { guess(from, Integer.parseInt(t)); return true; }
-        if (pendB != null && from.equalsIgnoreCase(pendB)) {
-            String k = norm(t).replaceAll("^!", "").replaceAll("[!.؟?،,~\\s]+$", "");
-            if (k.equals("قبول") || k.equals("اقبل") || k.equals("موافق") || k.equals("accept")) { startDuel(); return true; }
-            if (k.equals("رفض") || k.equals("ارفض") || k.equals("decline")) { declineDuel(); return true; }
-        }
-        if (duelOn && checkDuel(from, t)) return true;
         if (scrWord != null && checkScramble(from, t)) return true;
-        if (quiz >= 0 && checkQuiz(from, t)) return true;
         remember(from);
-        if (funGame(from, t)) return true;
-        return autoReply(from, t);
+        return funGame(from, t);
     }
 
     // ---- room members (for the "who is your match" games) ----
@@ -171,14 +136,8 @@ final class BotBrain {
 
     void onLeave(String name) {
         members.remove(name.toLowerCase(Locale.ROOT));
-        if (!cfg.farewell.trim().isEmpty()) out.room(cfg.farewell.replace("{name}", name));
     }
 
-    void onDm(String from, String text) {
-        if (cfg.dmReply.trim().isEmpty() || from.equalsIgnoreCase(self)) return;
-        if (!cool("dm:" + from.toLowerCase(Locale.ROOT), 10 * 60_000L)) return;
-        out.dm(from, cfg.dmReply.replace("{name}", from));
-    }
 
     void startAnnounce() {
         stopAnnounce();
@@ -207,7 +166,6 @@ final class BotBrain {
         String arg = parsed[1];
         switch (cmd) {
             case "!time": return libyaTime();
-            case "!calc": return calc(arg);
             case "!joke": return pick(JOKES);
             case "!hikma": return "💡 " + pick(HIKMA);
             case "!luck": return "🔮 " + pick(LUCK);
@@ -231,10 +189,8 @@ final class BotBrain {
         switch (c) {
             case "مساعدة": case "الاوامر": case "الأوامر":
             case "نرد": case "رمي": case "عملة": case "حظ":
-            case "نكتة": case "حكمة": case "وقت": case "احسب":
-            case "المتصدرين": case "نقاط": case "خمن": case "تخمين":
-            case "مسابقة": case "سؤال": case "تخطي": case "حروف": case "رتب":
-            case "تحدي": case "قبول": case "اقبل": case "رفض": case "ارفض":
+            case "نكتة": case "حكمة": case "وقت":
+            case "المتصدرين": case "نقاط": case "تخطي": case "حروف": case "رتب":
             case "بطاقتي": case "بطاقة": case "طرد": case "حظر":
                 return true;
             default: return false;
@@ -259,16 +215,10 @@ final class BotBrain {
             case "نكتة": return "!joke";
             case "حكمة": return "!hikma";
             case "وقت": return "!time";
-            case "احسب": return "!calc";
             case "المتصدرين": return "!top";
             case "نقاط": return "!points";
-            case "خمن": case "تخمين": return "!guess";
-            case "مسابقة": case "سؤال": return "!quiz";
             case "تخطي": return "!skip";
             case "حروف": case "رتب": return "!scramble";
-            case "تحدي": return "!duel";
-            case "قبول": case "اقبل": return "!accept";
-            case "رفض": case "ارفض": return "!decline";
             case "بطاقتي": return "!card";
             case "بطاقة": return "!بطاقة";
             case "طرد": return "!kick";
@@ -292,27 +242,8 @@ final class BotBrain {
             case "!time": out.room(libyaTime()); return true;
             case "!top": out.room(top()); return true;
             case "!points": out.room("⭐ " + from + " لديك " + get(from) + " نقطة"); return true;
-            case "!calc": out.room(calc(arg)); return true;
-            case "!guess":
-                if (secret == 0) secret = 1 + rnd.nextInt(100);
-                out.room("🔢 خمّنوا رقماً من 1 إلى 100، اكتبوا الرقم فقط!");
-                return true;
-            case "!quiz": startQuiz(); return true;
-            case "!skip":
-                if (quiz >= 0) { out.room("⏭️ الإجابة: " + QUIZ[quiz][1]); quiz = -1; }
-                else if (scrWord != null) { out.room("⏭️ الكلمة: " + scrWord); scrWord = null; }
-                return true;
             case "!حروف":
             case "!scramble": startScramble(); return true;
-            case "!تحدي":
-            case "!duel": challenge(from, arg); return true;
-            case "!قبول":
-            case "!accept":
-                if (pendB != null && from.equalsIgnoreCase(pendB)) startDuel();
-                return true;
-            case "!رفض":
-                if (pendB != null && from.equalsIgnoreCase(pendB)) declineDuel();
-                return true;
             case "!بطاقتي":
             case "!card": out.room(cardText(from)); return true;
             case "!بطاقة": out.room(cardText(arg.isEmpty() ? from : arg.replaceFirst("^@", "").split("\\s+")[0])); return true;
@@ -355,62 +286,10 @@ final class BotBrain {
         }
     }
 
-    private boolean autoReply(String from, String t) {
-        String n = norm(t);
-        for (String line : cfg.autoReplies.split("\n")) {
-            int i = line.indexOf('=');
-            if (i <= 0) continue;
-            String key = norm(line.substring(0, i));
-            String reply = line.substring(i + 1).trim();
-            if (!key.isEmpty() && !reply.isEmpty() && n.contains(key) && cool("ar:" + key, 20_000L)) {
-                out.room(reply.replace("{name}", from));
-                return true;
-            }
-        }
-        return false;
-    }
-
     // ---- games ----
 
-    private void startQuiz() {
-        if (quiz < 0) {
-            quiz = rnd.nextInt(QUIZ.length);
-            final long id = ++quizId;
-            worker.schedule(new Runnable() {
-                @Override public void run() {
-                    if (quiz >= 0 && quizId == id) {
-                        out.room("⌛ انتهى الوقت، الإجابة: " + QUIZ[quiz][1]);
-                        quiz = -1;
-                    }
-                }
-            }, 60, TimeUnit.SECONDS);
-        }
-        out.room("❓ سؤال: " + QUIZ[quiz][0] + " (60 ثانية)");
-    }
 
-    private boolean checkQuiz(String from, String t) {
-        String n = stripAl(norm(t));
-        for (int i = 1; i < QUIZ[quiz].length; i++) {
-            if (n.equals(stripAl(norm(QUIZ[quiz][i])))) {
-                add(from, 2);
-                out.room("✅ " + from + " أجاب صح! +2 نقطة (المجموع " + get(from) + ")");
-                quiz = -1;
-                return true;
-            }
-        }
-        return false;
-    }
 
-    private void guess(String from, int n) {
-        if (n < 1 || n > 100) return;
-        if (n == secret) {
-            secret = 0;
-            add(from, 3);
-            out.room("🎉 " + from + " خمّن الرقم " + n + "! +3 نقاط (المجموع " + get(from) + ")");
-        } else {
-            out.room(n < secret ? "⬆️ الرقم أكبر من " + n : "⬇️ الرقم أصغر من " + n);
-        }
-    }
 
     // ---- fun: match percentages and titles ----
 
@@ -527,117 +406,6 @@ final class BotBrain {
         return true;
     }
 
-    // ---- duel between two members: the first to answer a quick question wins ----
-
-    private void challenge(String from, String arg) {
-        String name = arg.trim().replaceFirst("^@", "").split("\\s+")[0];
-        if (name.isEmpty()) { out.room("اكتب: !تحدي اسم_العضو"); return; }
-        String target = members.get(name.toLowerCase(Locale.ROOT));
-        if (target == null) { out.room("لا أرى العضو " + name + " في الغرفة الآن."); return; }
-        if (target.equalsIgnoreCase(from)) { out.room("لا يمكنك تحدّي نفسك 😄"); return; }
-        if (duelOn || pendB != null) { out.room("هناك تحدٍّ جارٍ الآن، انتظروا قليلاً."); return; }
-        pendA = from;
-        pendB = target;
-        final long id = ++pendId;
-        out.room("⚔️ " + from + " يتحدّى " + target + "! اكتب «قبول» أو «رفض» خلال 30 ثانية.");
-        worker.schedule(new Runnable() {
-            @Override public void run() {
-                if (pendB != null && pendId == id) {
-                    out.room("⌛ لم يردّ " + pendB + " على التحدي.");
-                    pendA = null;
-                    pendB = null;
-                }
-            }
-        }, 30, TimeUnit.SECONDS);
-    }
-
-    private void declineDuel() {
-        out.room("🚫 " + pendB + " رفض تحدي " + pendA);
-        pendA = null;
-        pendB = null;
-    }
-
-    private void startDuel() {
-        duelA = pendA;
-        duelB = pendB;
-        pendA = null;
-        pendB = null;
-        int x, y, op = rnd.nextInt(3);
-        String q;
-        if (op == 0) { x = 3 + rnd.nextInt(10); y = 3 + rnd.nextInt(10); q = x + " × " + y; duelAnswer = String.valueOf(x * y); }
-        else if (op == 1) { x = 10 + rnd.nextInt(90); y = 10 + rnd.nextInt(90); q = x + " + " + y; duelAnswer = String.valueOf(x + y); }
-        else { x = 50 + rnd.nextInt(50); y = 10 + rnd.nextInt(40); q = x + " − " + y; duelAnswer = String.valueOf(x - y); }
-        duelOn = true;
-        final long id = ++duelId;
-        out.room("⚔️ بدأ التحدي بين " + duelA + " و" + duelB + "!\nأول من يكتب الناتج يفوز: كم ناتج " + q + " ؟");
-        worker.schedule(new Runnable() {
-            @Override public void run() {
-                if (duelOn && duelId == id) {
-                    out.room("⌛ انتهى التحدي بدون فائز، الناتج: " + duelAnswer);
-                    duelOn = false;
-                }
-            }
-        }, 30, TimeUnit.SECONDS);
-    }
-
-    private boolean checkDuel(String from, String t) {
-        boolean a = from.equalsIgnoreCase(duelA), b = from.equalsIgnoreCase(duelB);
-        if (!a && !b) return false;
-        String n = t.trim();
-        for (char c = '٠'; c <= '٩'; c++) n = n.replace(c, (char) ('0' + (c - '٠')));
-        if (!n.equals(duelAnswer)) return false;
-        duelOn = false;
-        add(from, 3);
-        out.room("🏆 " + from + " فاز على " + (a ? duelB : duelA) + "! +3 نقاط (المجموع " + get(from) + ")");
-        return true;
-    }
-
-    // ---- special welcome for listed members ----
-
-    private static final String DEFAULT_SPECIAL = "✦━━━━🌟━━━━✦|أهلاً وسهلاً بالنجم {name} 🌹|"
-            + "🏅 رتبتك في الغرفة: {role}|⭐ نقاطك: {points} — الترتيب: {rank}|✦━━━━🌟━━━━✦";
-
-    /** Sends the special welcome if this member is on the list. Returns true if it did. */
-    boolean specialWelcome(String name, String role, String avatar) {
-        remember(name);
-        String key = norm(name);
-        for (String line : cfg.special.split("\n")) {
-            String l = line.trim();
-            if (l.isEmpty()) continue;
-            int i = l.indexOf('=');
-            String who = norm(i < 0 ? l : l.substring(0, i)).replaceFirst("^@", "");
-            if (!who.equals(key)) continue;
-            String tpl = i < 0 || l.substring(i + 1).trim().isEmpty() ? DEFAULT_SPECIAL : l.substring(i + 1).trim();
-            if (cfg.specialPhoto && avatar != null && avatar.startsWith("http")) out.image(avatar);
-            out.room(tpl.replace("|", "\n").replace("{name}", name).replace("{role}", roleName(role))
-                    .replace("{points}", String.valueOf(get(name))).replace("{rank}", rankText(name)));
-            return true;
-        }
-        return false;
-    }
-
-    private static String roleName(String role) {
-        String r = role == null ? "" : role.trim().toLowerCase(Locale.ROOT);
-        switch (r) {
-            case "owner": case "creator": return "المالك";
-            case "admin": return "مشرف";
-            case "mod": case "moderator": return "مراقب";
-            case "member": return "عضو";
-            case "none": case "": return "زائر";
-            case "outcast": return "محظور";
-            default: return role;
-        }
-    }
-
-    private String rankText(String name) {
-        int pts = get(name), rank = 1, players = 0;
-        for (int v : points.values()) {
-            if (v > 0) players++;
-            if (v > pts) rank++;
-        }
-        return pts > 0 ? rank + " من " + players : "لا ترتيب بعد";
-    }
-
     // ---- member card ----
 
     private String cardText(String name) {
@@ -675,7 +443,7 @@ final class BotBrain {
                 return b.getValue() - a.getValue();
             }
         });
-        if (list.isEmpty()) return "🏆 لا توجد نقاط بعد، جرّبوا مسابقة أو خمن";
+        if (list.isEmpty()) return "🏆 لا توجد نقاط بعد، جرّبوا إحدى الألعاب";
         StringBuilder sb = new StringBuilder("🏆 أفضل الأعضاء: ");
         for (int i = 0; i < Math.min(5, list.size()); i++)
             sb.append(i == 0 ? "" : " | ").append(i + 1).append(") ")
@@ -714,54 +482,5 @@ final class BotBrain {
         return "🕐 الوقت في ليبيا: " + f.format(new Date());
     }
 
-    // ---- calculator: + - * / ( ) and decimals ----
 
-    static String calc(String expr) {
-        String s = expr.replace(" ", "").replace('×', '*').replace('÷', '/').replace('،', '.');
-        for (char c = '٠'; c <= '٩'; c++) s = s.replace(c, (char) ('0' + (c - '٠')));
-        if (s.isEmpty() || s.length() > 60) return "اكتب مسألة مثل: احسب 2+3*4";
-        try {
-            int[] p = {0};
-            double v = sum(s, p);
-            if (p[0] != s.length() || Double.isNaN(v) || Double.isInfinite(v)) throw new IllegalArgumentException();
-            return "🧮 = " + new BigDecimal(v).round(new MathContext(10)).stripTrailingZeros().toPlainString();
-        } catch (RuntimeException e) {
-            return "المسألة غير صحيحة، مثال: احسب (2+3)*4";
-        }
-    }
-
-    private static double sum(String s, int[] p) {
-        double v = prod(s, p);
-        while (p[0] < s.length() && (s.charAt(p[0]) == '+' || s.charAt(p[0]) == '-')) {
-            char op = s.charAt(p[0]++);
-            double r = prod(s, p);
-            v = op == '+' ? v + r : v - r;
-        }
-        return v;
-    }
-
-    private static double prod(String s, int[] p) {
-        double v = unary(s, p);
-        while (p[0] < s.length() && (s.charAt(p[0]) == '*' || s.charAt(p[0]) == '/')) {
-            char op = s.charAt(p[0]++);
-            double r = unary(s, p);
-            v = op == '*' ? v * r : v / r;
-        }
-        return v;
-    }
-
-    private static double unary(String s, int[] p) {
-        if (p[0] >= s.length()) throw new IllegalArgumentException();
-        char c = s.charAt(p[0]);
-        if (c == '-') { p[0]++; return -unary(s, p); }
-        if (c == '(') {
-            p[0]++;
-            double v = sum(s, p);
-            if (p[0] >= s.length() || s.charAt(p[0]++) != ')') throw new IllegalArgumentException();
-            return v;
-        }
-        int st = p[0];
-        while (p[0] < s.length() && (Character.isDigit(s.charAt(p[0])) || s.charAt(p[0]) == '.')) p[0]++;
-        return Double.parseDouble(s.substring(st, p[0]));
-    }
 }
