@@ -17,9 +17,9 @@ final class TalkinClient {
     interface Listener { void onStatus(String text, boolean online); }
 
     private static final String AUTH_URL = "https://chatp.net/api?auth_new";
-    private static final String VERSION = "519";
-    private static final String SDK = String.valueOf(android.os.Build.VERSION.SDK_INT);
-    private static final String MODEL = VERSION + "$" + clean(android.os.Build.MANUFACTURER)
+    static final String VERSION = "519";
+    static final String SDK = String.valueOf(android.os.Build.VERSION.SDK_INT);
+    static final String MODEL = VERSION + "$" + clean(android.os.Build.MANUFACTURER)
             + "-" + clean(android.os.Build.MODEL) + "$" + SDK;
 
     private static String clean(String v) { return v == null ? "null" : v.replace("@", "_"); }

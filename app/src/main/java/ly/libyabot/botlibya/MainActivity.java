@@ -47,6 +47,7 @@ public class MainActivity extends Activity {
     private TextView status;
     private TextView log;
 
+    private EditText regName, regPass;
     private EditText username;
     private EditText password;
     private EditText room;
@@ -248,6 +249,17 @@ public class MainActivity extends Activity {
             prefs.getBoolean("autoWelcome", false)
         );
         box.addView(autoWelcome);
+
+        box.addView(makeText("إنشاء حساب جديد في Talkinchat (حساب واحد في كل ضغطة)"));
+        regName = makeInput("اسم الحساب الجديد (يقبل العربية، مثل: عبدو)");
+        box.addView(regName);
+        regPass = makeInput("كلمة مرور الحساب الجديد");
+        regPass.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        box.addView(regPass);
+        final Button register = makeButton("إنشاء الحساب");
+        box.addView(register);
+        register.setOnClickListener(v -> createAccount(register));
 
         box.addView(makeText("حالة حساب البوت (تظهر في ملفه الشخصي)"));
         profileStatus = makeInput("اكتب الحالة هنا");
@@ -518,6 +530,47 @@ public class MainActivity extends Activity {
             @Override public String load() { return prefs.getString("points", ""); }
             @Override public void save(String data) { prefs.edit().putString("points", data).apply(); }
         };
+    }
+
+    /** Sends a single "register" request and shows exactly what the server answers. */
+    private void createAccount(final Button button) {
+        final String name = regName.getText().toString().trim();
+        final String pass = regPass.getText().toString();
+        if (name.isEmpty() || pass.isEmpty()) {
+            addLog("اكتب اسم الحساب وكلمة المرور أولاً.");
+            return;
+        }
+        button.setEnabled(false); // one account per press, with a pause between attempts
+        final String deviceId = android.provider.Settings.Secure.getString(
+                getContentResolver(), android.provider.Settings.Secure.ANDROID_ID);
+        new Thread(() -> {
+            String line;
+            boolean created = false;
+            try {
+                AccountRegistrar.Result r = AccountRegistrar.register(name, pass,
+                        deviceId == null ? "unknown-android-id" : deviceId);
+                created = r.ok;
+                if (r.ok) {
+                    line = "تم إنشاء الحساب «" + name + "». وضعته في خانتي معرّف البوت وكلمة المرور.";
+                } else {
+                    line = "ردّ الخادم: [" + r.result + "] " + r.message
+                            + (r.captchaId.isEmpty() ? "" : " | الخادم يطلب captcha (لم أدعمه بعد)");
+                }
+            } catch (Exception e) {
+                line = "تعذر إنشاء الحساب: " + e.getMessage();
+            }
+            final String text = line;
+            final boolean ok = created;
+            runOnUiThread(() -> {
+                addLog(text);
+                if (ok) {
+                    username.setText(name);
+                    password.setText(pass);
+                }
+            });
+            try { Thread.sleep(10000); } catch (InterruptedException ignored) { }
+            runOnUiThread(() -> button.setEnabled(true));
+        }).start();
     }
 
     private void show(String text, boolean online) {
