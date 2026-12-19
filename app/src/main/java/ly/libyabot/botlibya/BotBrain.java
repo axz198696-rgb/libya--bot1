@@ -381,41 +381,6 @@
         return true;
     }
 
-    // ---- duel between two members: the first to answer a quick question wins ----
-
-
-
-
-
-    // ---- special welcome for listed members ----
-
-    private static final String DEFAULT_SPECIAL = "✦━━━━🌟━━━━✦|أهلاً وسهلاً بالنجم {name} 🌹|"
-            + "🏅 رتبتك في الغرفة: {role}|⭐ نقاطك: {points} — الترتيب: {rank}|✦━━━━🌟━━━━✦";
-
-    /** Sends the special welcome if this member is on the list. Returns true if it did. */
-
-    private static String roleName(String role) {
-        String r = role == null ? "" : role.trim().toLowerCase(Locale.ROOT);
-        switch (r) {
-            case "owner": case "creator": return "المالك";
-            case "admin": return "مشرف";
-            case "mod": case "moderator": return "مراقب";
-            case "member": return "عضو";
-            case "none": case "": return "زائر";
-            case "outcast": return "محظور";
-            default: return role;
-        }
-    }
-
-    private String rankText(String name) {
-        int pts = get(name), rank = 1, players = 0;
-        for (int v : points.values()) {
-            if (v > 0) players++;
-            if (v > pts) rank++;
-        }
-        return pts > 0 ? rank + " من " + players : "لا ترتيب بعد";
-    }
-
     // ---- member card ----
 
     private String cardText(String name) {
@@ -453,7 +418,7 @@
                 return b.getValue() - a.getValue();
             }
         });
-        if (list.isEmpty()) return "🏆 لا توجد نقاط بعد، جرّبوا مسابقة أو خمن";
+        if (list.isEmpty()) return "🏆 لا توجد نقاط بعد، جرّبوا إحدى الألعاب";
         StringBuilder sb = new StringBuilder("🏆 أفضل الأعضاء: ");
         for (int i = 0; i < Math.min(5, list.size()); i++)
             sb.append(i == 0 ? "" : " | ").append(i + 1).append(") ")
@@ -491,10 +456,6 @@
         f.setTimeZone(TimeZone.getTimeZone("Africa/Tripoli"));
         return "🕐 الوقت في ليبيا: " + f.format(new Date());
     }
-
-    // ---- calculator: + - * / ( ) and decimals ----
-
-
 
 
 }
