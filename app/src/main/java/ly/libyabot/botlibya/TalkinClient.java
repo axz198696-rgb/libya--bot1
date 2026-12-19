@@ -31,6 +31,7 @@ final class TalkinClient {
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
     private final String user, pass, room, roomPassword, deviceId;
     private final Context appContext;
+    private final ExecutorService welcomeExecutor = Executors.newSingleThreadExecutor();
     // AI network work is isolated from the Talkinchat worker/heartbeat thread.
     private final ExecutorService aiExecutor = Executors.newSingleThreadExecutor();
     private final OkHttpClient aiHttp = new OkHttpClient.Builder()
@@ -39,6 +40,9 @@ final class TalkinClient {
             .writeTimeout(10, TimeUnit.SECONDS)
             .build();
     private final Map<String, Long> aiLastRequest = new HashMap<>();
+    // Short in-memory room context; bounded and cleared when the app process restarts.
+    private final java.util.ArrayDeque<String> aiRoomHistory = new java.util.ArrayDeque<>();
+    private long aiLastAutoRequest;
     private static final String AI_ENDPOINT = "https://bot-libya-ai.axz-1986-96.workers.dev";
     private final Listener listener;
     private Wire socket;
@@ -48,6 +52,7 @@ final class TalkinClient {
     private String status = "";
     private BotBrain brain;
     private final java.util.Set<Long> seen = new java.util.HashSet<>();
+    private final java.util.LinkedHashMap<String, Long> recentWelcomes = new java.util.LinkedHashMap<>();
     // Member-specific, one-minute window for the two-message publish command.
     private final java.util.Map<String, Long> pendingPostRequests = new java.util.HashMap<>();
     private final java.util.Map<String, PendingAdminAction> pendingAdminActions = new java.util.HashMap<>();
@@ -112,6 +117,7 @@ final class TalkinClient {
         if (worker.isShutdown()) return; // already ended, e.g. login rejected
         worker.execute(new Runnable() { @Override public void run() {
             stopped = true;
+            welcomeExecutor.shutdownNow();
             aiExecutor.shutdownNow();
             if (pingTask != null) pingTask.cancel(false);
             if (keepTask != null) keepTask.cancel(false);
@@ -350,7 +356,7 @@ final class TalkinClient {
 
     private String dmHelp(String from) {
         StringBuilder sb = new StringBuilder("🤖 أوامر الخاص:\n"
-                + "!time  !joke  !hikma  !luck  !dice  !coin  !points  !top\n"
+                + "!time  !calc 2+3  !joke  !hikma  !luck  !dice  !coin  !points  !top\n"
                 + "قلب / اعجبني / ما اعجبني [رقم المنشور]  |  منشور  |  المنشورات");
         if (access.isVip(from)) sb.append("\nنشر: لنشر منشور في الغرفة (اكتب نشر ثم النص)");
         if (access.isOwner(from)) sb.append("\nالمالك: VIP | إلغاء VIP | قائمة VIP | تحكم | إلغاء تحكم");
@@ -360,6 +366,33 @@ final class TalkinClient {
 
 
     /** Builds/uploads the welcome image off the socket worker so heartbeat scheduling is never blocked. */
+    private void queueWelcomeCard(final String member, final String avatar, final Wire target) {
+        if (target == null || welcomeExecutor.isShutdown()) return;
+        try {
+            welcomeExecutor.execute(new Runnable() {
+                @Override public void run() {
+                    try {
+                        final String imageUrl = WelcomeCard.createAndUpload(appContext, member, room, avatar);
+                        TalkinClient.this.run(target, new Runnable() {
+                            @Override public void run() {
+                                send(new Proto().put(1, "room_message").put(2, "image")
+                                        .put(6, room).put(7, imageUrl).bytes());
+                                listener.onStatus("تم إرسال بطاقة الترحيب للعضو " + member, true);
+                            }
+                        });
+                    } catch (Exception error) {
+                        TalkinClient.this.run(target, new Runnable() {
+                            @Override public void run() {
+                                say(BotEngine.getWelcomeMessage(member));
+                                listener.onStatus("تعذر إنشاء بطاقة الترحيب؛ أُرسلت رسالة نصية بديلة للعضو "
+                                        + member, true);
+                            }
+                        });
+                    }
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException ignored) { }
+    }
 
     private void say(String text) {
         if (text == null || text.isEmpty()) return;
@@ -420,6 +453,9 @@ final class TalkinClient {
                 @Override public void kick(String u) {
                     send(new Proto().put(1, "room_admin").put(2, "kick").put(4, u).put(6, room).put(11, "none").bytes());
                 }
+                @Override public void image(String url) {
+                    send(new Proto().put(1, "room_message").put(2, "image").put(6, room).put(7, url).bytes());
+                }
                 @Override public void ban(String u) {
                     send(new Proto().put(1, "room_admin").put(2, "change_role").put(4, u).put(6, room).put(11, "outcast").bytes());
                 }
@@ -441,13 +477,6 @@ final class TalkinClient {
     }
 
     /** Extracts an explicit call such as "بوت ..." or "يا بوت ...". */
-
-    /** Cheap local gate; the Worker makes the final decision before speaking. */
-
-
-    /** Runs Groq through the Cloudflare Worker without blocking Talkinchat's socket worker. */
-
-    /** Extracts an explicit call such as "بوت ..." or "يا بوت ...". */
     private static String aiPrompt(String text) {
         if (text == null) return null;
         String t = text.trim();
@@ -464,32 +493,113 @@ final class TalkinClient {
         return t;
     }
 
-    private void queueAiReply(final String sender, final String prompt, final Wire target) {
+    /** Cheap local gate; the Worker makes the final decision before speaking. */
+    private static boolean isAutoAiCandidate(String text) {
+        if (text == null) return false;
+        String t = text.trim();
+        if (t.length() < 3 || t.length() > 350) return false;
+        if (t.indexOf('?') >= 0 || t.indexOf('؟') >= 0) return true;
+        String lower = t.toLowerCase(java.util.Locale.ROOT);
+        String greeting = lower.replaceAll("[!.,،؟?]+$", "").trim();
+        if (greeting.equals("السلام عليكم") || greeting.equals("سلام عليكم")
+                || greeting.equals("صباح الخير") || greeting.equals("مساء الخير")
+                || greeting.equals("مرحبا") || greeting.equals("مرحبتين")
+                || greeting.equals("هلا") || greeting.equals("اهلا")
+                || greeting.equals("أهلا") || greeting.equals("شن حالكم")
+                || greeting.equals("كيف حالكم")) return true;
+        return lower.matches("(?s).*(?:^|\\s)(?:شنو|شن|كيف|علاش|ليش|وين|امتى|متى|منو|هل|كم|قداش|ممكن|تقدر|تعرف|شن رايك|شن رايكم)(?:\\s|$).*");
+    }
+
+    private void rememberAiLine(String sender, String message) {
+        if (message == null || message.trim().isEmpty()) return;
+        String clean = message.trim().replaceAll("\\s+", " ");
+        if (clean.length() > 260) clean = clean.substring(0, 260);
+        aiRoomHistory.addLast((sender == null ? "عضو" : sender) + ": " + clean);
+        while (aiRoomHistory.size() > 8) aiRoomHistory.removeFirst();
+    }
+
+    /** Runs Groq through the Cloudflare Worker without blocking Talkinchat's socket worker. */
+    private void queueAiReply(final String sender, final String prompt, final Wire target,
+                              final boolean auto) {
         if (target == null || aiExecutor.isShutdown() || prompt == null || prompt.trim().isEmpty()) return;
         final String cleanPrompt = prompt.trim();
-        if (cleanPrompt.length() > 1000) { say("رسالتك طويلة؛ اختصر سؤالك وحاول مرة ثانية."); return; }
+        if (cleanPrompt.length() > 1000) {
+            say("رسالتك طويلة؛ اختصر سؤالك وحاول مرة ثانية.");
+            return;
+        }
         final String senderKey = AccessControl.normalize(sender);
         Long previous = aiLastRequest.get(senderKey);
         long now = System.currentTimeMillis();
-        if (previous != null && now - previous < 8000L) return;
+        if (previous != null && now - previous < (auto ? 15000L : 8000L)) return;
+        if (auto && now - aiLastAutoRequest < 6000L) return;
         aiLastRequest.put(senderKey, now);
+        if (auto) aiLastAutoRequest = now;
         if (aiLastRequest.size() > 300) aiLastRequest.clear();
-        try { aiExecutor.execute(new Runnable() { @Override public void run() {
-            String answer;
-            try {
-                org.json.JSONObject payload = new org.json.JSONObject(); payload.put("message", cleanPrompt);
-                Request request = new Request.Builder().url(AI_ENDPOINT).post(RequestBody.create(MediaType.get("application/json; charset=utf-8"), payload.toString())).build();
-                try (Response response = aiHttp.newCall(request).execute()) {
-                    String raw = response.body() == null ? "" : response.body().string();
-                    org.json.JSONObject result = new org.json.JSONObject(raw);
-                    answer = response.isSuccessful() ? result.optString("reply", "") : result.optString("reply", "تعذر على المساعد الرد حالياً (HTTP " + response.code() + ").");
+        final org.json.JSONArray history = new org.json.JSONArray();
+        for (String line : aiRoomHistory) history.put(line);
+
+        try {
+            aiExecutor.execute(new Runnable() {
+                @Override public void run() {
+                    String answer = null;
+                    String uploadedImageUrl = null;
+                    boolean silent = false;
+                    try {
+                        org.json.JSONObject payload = new org.json.JSONObject();
+                        payload.put("message", cleanPrompt);
+                        payload.put("auto", auto);
+                        payload.put("sender", sender);
+                        payload.put("history", history);
+                        Request request = new Request.Builder().url(AI_ENDPOINT)
+                                .post(RequestBody.create(
+                                        MediaType.get("application/json; charset=utf-8"),
+                                        payload.toString()))
+                                .build();
+                        try (Response response = aiHttp.newCall(request).execute()) {
+                            String raw = response.body() == null ? "" : response.body().string();
+                            org.json.JSONObject result = new org.json.JSONObject(raw);
+                            if (response.isSuccessful()) {
+                                String type = result.optString("type", "text");
+                                if ("silent".equals(type)) {
+                                    silent = true;
+                                } else {
+                                    answer = result.optString("reply", "");
+                                }
+                                if ("image".equals(type)) {
+                                    String encoded = result.optString("imageBase64", "");
+                                    if (encoded.isEmpty()) throw new java.io.IOException("لم تصل بيانات الصورة");
+                                    byte[] imageBytes = Base64.decode(encoded, Base64.DEFAULT);
+                                    uploadedImageUrl = RoomImageUpload.upload(
+                                            imageBytes, result.optString("mimeType", "image/jpeg"), user, room);
+                                }
+                            } else {
+                                answer = result.optString("reply",
+                                        "تعذر على المساعد الرد حالياً (HTTP " + response.code() + ").");
+                            }
+                        }
+                    } catch (Exception error) {
+                        answer = "تعذر تنفيذ طلب الصورة أو الاتصال بالمساعد حالياً.";
+                    }
+                    if (silent) return;
+                    final String finalAnswer = answer == null || answer.trim().isEmpty()
+                            ? (uploadedImageUrl == null ? "لم يصلني رد واضح، حاول مرة أخرى." : "تم تجهيز الصورة.") 
+                            : answer.trim();
+                    final String finalImageUrl = uploadedImageUrl;
+                    TalkinClient.this.run(target, new Runnable() {
+                        @Override public void run() {
+                            if (roomJoined && room != null && !stopped) {
+                                if (finalImageUrl != null) {
+                                    send(new Proto().put(1, "room_message").put(2, "image")
+                                            .put(6, room).put(7, finalImageUrl).bytes());
+                                }
+                                sayLong("@" + sender + " " + finalAnswer);
+                                rememberAiLine("BOT-LIBYA", finalAnswer);
+                            }
+                        }
+                    });
                 }
-            } catch (Exception error) { answer = "تعذر الاتصال بالمساعد حالياً."; }
-            final String finalAnswer = answer == null || answer.trim().isEmpty() ? "لم يصلني رد واضح، حاول مرة أخرى." : answer.trim();
-            TalkinClient.this.run(target, new Runnable() { @Override public void run() {
-                if (roomJoined && room != null && !stopped) sayLong("@" + sender + " " + finalAnswer);
-            }});
-        }}); } catch (RejectedExecutionException ignored) { }
+            });
+        } catch (RejectedExecutionException ignored) { }
     }
 
     /** Arabic explanation for room join failures, or null for other events. */
@@ -519,6 +629,7 @@ final class TalkinClient {
 
     private void handleRoomText(String from, String incoming, boolean dm) {
         if (incoming.isEmpty()) return;
+        if (!dm) rememberAiLine(from, incoming);
         String sender = AccessControl.normalize(from);
         long now = System.currentTimeMillis();
 
@@ -592,11 +703,17 @@ final class TalkinClient {
             return;
         }
 
-        // Only explicit calls such as "يا بوت" start an AI response.
+        // Explicit calls always work. Smart mode considers likely questions only;
+        // the Worker decides whether the message deserves a public answer.
         if (!dm) {
             String prompt = aiPrompt(incoming);
+            boolean auto = false;
+            if (prompt == null && isAutoAiCandidate(incoming)) {
+                prompt = incoming;
+                auto = true;
+            }
             if (prompt != null && !prompt.isEmpty()) {
-                queueAiReply(from, prompt, socket);
+                queueAiReply(from, prompt, socket, auto);
                 return;
             }
         }
@@ -710,6 +827,17 @@ final class TalkinClient {
                 } else if (roomJoined && !from.equalsIgnoreCase(user) && room.equalsIgnoreCase(e.text(13))) {
                     if (type.equals("user_joined") || type.equals("joined")) {
                         if (brain != null) brain.onJoin(from);
+                        long welcomeAt = System.currentTimeMillis();
+                        String welcomeKey = from.toLowerCase(java.util.Locale.ROOT);
+                        Long previous = recentWelcomes.get(welcomeKey);
+                        if (previous == null || welcomeAt - previous > 10000) {
+                            recentWelcomes.put(welcomeKey, welcomeAt);
+                            if (recentWelcomes.size() > 256) {
+                                java.util.Iterator<String> it = recentWelcomes.keySet().iterator();
+                                if (it.hasNext()) { it.next(); it.remove(); }
+                            }
+                            queueWelcomeCard(from, e.text(10), socket);
+                        }
                     } else if (type.equals("user_left")) {
                         if (brain != null) brain.onLeave(from);
                     } else if (type.equals("text")) {
@@ -721,7 +849,7 @@ final class TalkinClient {
                 Proto m = Proto.parse(f.raw(9));
                 String sender = m.text(3);
                 if (m.text(1).equals("text") && !sender.equalsIgnoreCase(user)) {
-                    handleDm(sender, m.text(5));
+                    if (!handleDm(sender, m.text(5)) && brain != null) brain.onDm(sender, m.text(5));
                 }
             }
         } catch (IllegalArgumentException ignored) {
