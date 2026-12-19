@@ -447,6 +447,23 @@ final class TalkinClient {
 
     /** Runs Groq through the Cloudflare Worker without blocking Talkinchat's socket worker. */
 
+    /** Extracts an explicit call such as "بوت ..." or "يا بوت ...". */
+    private static String aiPrompt(String text) {
+        if (text == null) return null;
+        String t = text.trim();
+        if (t.isEmpty()) return null;
+        if (t.startsWith("يا")) t = t.substring(2).trim();
+        if (!t.startsWith("بوت")) return null;
+        if (t.length() > 3) {
+            char next = t.charAt(3);
+            if (!Character.isWhitespace(next) && "،,:.!؟?".indexOf(next) < 0) return null;
+            t = t.substring(4).trim();
+        } else {
+            t = "";
+        }
+        return t;
+    }
+
     private void queueAiReply(final String sender, final String prompt, final Wire target) {
         if (target == null || aiExecutor.isShutdown() || prompt == null || prompt.trim().isEmpty()) return;
         final String cleanPrompt = prompt.trim();
