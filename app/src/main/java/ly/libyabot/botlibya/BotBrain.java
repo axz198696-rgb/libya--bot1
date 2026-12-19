@@ -1,3 +1,32 @@
+package ly.libyabot.botlibya;
+
+import java.math.BigDecimal;
+import java.math.MathContext;
+import java.text.SimpleDateFormat;
+import java.util.*;
+import java.util.concurrent.*;
+
+/** Room features: protection, games, quiz, points, auto replies. Runs on the client's worker thread. */
+final class BotBrain {
+    interface Out {
+        void room(String text);
+        void dm(String to, String text);
+        void kick(String user);
+        void ban(String user);
+        void image(String url);
+    }
+
+    interface Store {
+        String load();
+        void save(String data);
+    }
+
+    static final class Config {
+        String farewell = "", dmReply = "", badWords = "", autoReplies = "", announce = "", special = "";
+        boolean specialPhoto = true;
+        int announceMinutes = 0;
+    }
+
     private static final String HELP = "🤖 أوامر البوت (بدون رموز):\\n"
             + "🎮 الألعاب: حروف | نرد | عملة | حظ\\n"
             + "🕹️ ألعاب الغرفة: ألعاب | حرب القبائل | القناص | مافيا | مبارزة | آخر الناجين | البحث عن الكنز | المزاد | ملك الغرفة | تحدي المعلومات | المحقق السري | اقتحام القلعة | الخائن\\n"
