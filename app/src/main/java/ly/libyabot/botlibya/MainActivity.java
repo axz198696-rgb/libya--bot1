@@ -90,7 +90,6 @@ public class MainActivity extends Activity {
     private final int black = Color.rgb(10, 10, 10);
 
     private SharedPreferences prefs;
-    private TalkinchatConnection talkinchatConnection;
 
     private final BroadcastReceiver screenTextReceiver = new BroadcastReceiver() {
         @Override
