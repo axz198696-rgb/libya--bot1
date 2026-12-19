@@ -16,7 +16,7 @@ function imageIntent(message) {
   const text = String(message || "").trim().replace(/^يا\s*/u, "").replace(/^بوت\s*/u, "").trim();
   const generate = text.match(/^(?:ارسم(?:\s+لي)?|ارسملي|أنشئ\s+صورة|انشئ\s+صورة|ولد\s+صورة|صمم\s+صورة|اصنع\s+صورة)\s+(.+)$/u);
   if (generate) return { type: "generate", prompt: generate[1].trim() };
-  const search = text.match(/^(?:ابحث(?:\s+لي)?\s+عن\s+(?:صور|صورة)|هات(?:\s+لي)?\s+(?:صور|صورة)\s+عن|صور\s+عن|صورة\s+عن)\s+(.+)$/u);
+  const search = text.match(/^(?:ابحث(?:\s+لي)?\s+عن\s+(?:صور|صورة)|دور(?:\s+لي)?\s+على\s+(?:صور|صورة)|هات(?:\s+لي)?\s+(?:صور|صورة)\s+عن|نبي\s+(?:صور|صورة)\s+عن|صور\s+عن|صورة\s+عن)\s+(.+)$/u);
   if (search) return { type: "search", query: search[1].trim() };
   return null;
 }
@@ -200,6 +200,8 @@ function youtubeIntent(message) {
     .replace(/^يا\s*/u, "").replace(/^بوت\s*/u, "").trim();
   const match = value.match(/^(?:هات(?:\s+لي)?|جيب(?:\s+لي)?|ابحث(?:\s+لي)?\s+عن|نبي)\s+(?:رابط\s+)?(?:أغنية|اغنية|أغاني|اغاني|موسيقى)\s*(?:عن|لـ|ل)?\s*(.*)$/u);
   if (match) return (match[1] || "").trim();
+  const around = value.match(/^دور(?:\s+لي)?\s+(?:على|عن)\s+(?:أغنية|اغنية|أغاني|اغاني|موسيقى)\s*(.*)$/u);
+  if (around) return (around[1] || "").trim();
   const direct = value.match(/^(?:يوتيوب|youtube)\s+(.+)$/iu);
   return direct ? direct[1].trim() : null;
 }
