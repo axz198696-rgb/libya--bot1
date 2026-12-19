@@ -263,7 +263,7 @@ async function searchMusic(query) {
     };
   }
   const lines = results.map((track, index) => {
-    const title = String(track.title).replace(/\\s+/g, " ").slice(0, 100);
+    const title = String(track.title).replace(/\s+/g, " ").slice(0, 100);
     const artist = String(track.artist?.name || "فنان غير معروف").slice(0, 80);
     const album = String(track.album?.title || "").slice(0, 80);
     const preview = typeof track.preview === "string" && /^https:\/\//i.test(track.preview)
