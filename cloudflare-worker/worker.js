@@ -176,6 +176,7 @@ async function searchImage(env, query) {
     imageBase64: toBase64(buffer),
     sourceUrl: hit.pageURL,
     reply: "🖼️ صورة من Pixabay — المصوّر: " + author + " — المصدر: " + hit.pageURL
+      + "\\n🔎 صور أخرى: https://pixabay.com/images/search/" + encodeURIComponent(q) + "/"
   };
 }
 
