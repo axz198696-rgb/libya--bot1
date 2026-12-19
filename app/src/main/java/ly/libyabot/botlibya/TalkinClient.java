@@ -29,7 +29,13 @@ final class TalkinClient {
             .pingInterval(0, TimeUnit.SECONDS) // pings made the server drop the connection
             .build();
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
-    private final String user, pass, room, roomPassword, deviceId;
+    private final String user, pass, roomPassword, deviceId;
+    /** The room being handled right now; replies, games and posts go to it. The first room by default. */
+    private String room;
+    private final java.util.List<String> roomNames = new java.util.ArrayList<>();
+    private final java.util.Map<String, String> roomPasswords = new java.util.HashMap<>();
+    private final java.util.Set<String> joinedRooms = new java.util.HashSet<>();
+    private final java.util.Map<String, BotBrain> brains = new java.util.HashMap<>();
     private final Context appContext;
     private final ExecutorService welcomeExecutor = Executors.newSingleThreadExecutor();
     // AI network work is isolated from the Talkinchat worker/heartbeat thread.
@@ -86,9 +92,40 @@ final class TalkinClient {
         });
         this.user = user;
         this.pass = pass.trim();
-        this.room = room;
+        // Several rooms: "name1, name2=password, name3". The first one is the primary room.
+        for (String raw : String.valueOf(room).split("[,،\n]")) {
+            String entry = raw.trim();
+            if (entry.isEmpty()) continue;
+            int eq = entry.indexOf('=');
+            String name = (eq < 0 ? entry : entry.substring(0, eq)).trim();
+            if (name.isEmpty() || roomPasswords.containsKey(roomKey(name))) continue;
+            roomNames.add(name);
+            roomPasswords.put(roomKey(name), eq < 0 ? this.roomPassword : entry.substring(eq + 1).trim());
+        }
+        if (roomNames.isEmpty()) roomNames.add(room == null ? "" : room.trim());
+        this.room = roomNames.get(0);
         this.deviceId = deviceId;
         this.listener = listener;
+    }
+
+    private static String roomKey(String name) { return BotBrain.norm(name == null ? "" : name); }
+
+    /** Makes the named room the current one. Returns false for a room this bot was not asked to join. */
+    private boolean enterRoom(String name) {
+        String key = roomKey(name);
+        if (key.isEmpty() && roomNames.size() == 1) key = roomKey(roomNames.get(0));
+        for (String n : roomNames) {
+            if (roomKey(n).equals(key)) {
+                room = n;
+                brain = brains.get(key);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void stopAllAnnounce() {
+        for (BotBrain b : brains.values()) b.stopAnnounce();
     }
 
     private final Runnable connectTask = new Runnable() {
@@ -121,9 +158,9 @@ final class TalkinClient {
             aiExecutor.shutdownNow();
             if (pingTask != null) pingTask.cancel(false);
             if (keepTask != null) keepTask.cancel(false);
-            if (brain != null) brain.stopAnnounce();
+            stopAllAnnounce();
             if (socket != null) {
-                sendTracked(socket, new Proto().put(1, "room_leave").put(6, room).bytes());
+                for (String n : roomNames) sendTracked(socket, new Proto().put(1, "room_leave").put(6, n).bytes());
                 socket.close(1000, "stop");
             }
             worker.shutdown();
@@ -298,7 +335,8 @@ final class TalkinClient {
         roomJoined = false;
         if (pingTask != null) pingTask.cancel(false);
         if (keepTask != null) keepTask.cancel(false);
-        if (brain != null) brain.stopAnnounce();
+        stopAllAnnounce();
+        joinedRooms.clear();
         listener.onStatus("انقطع: " + diagnostic + " — إعادة المحاولة بعد " + delay + " ث", false);
         worker.schedule(connectTask, delay, TimeUnit.SECONDS);
         delay = Math.min(delay * 2, 60);
@@ -307,8 +345,11 @@ final class TalkinClient {
     private void join() {
         if (joinSent) return;
         joinSent = true;
-        sendTracked(socket, new Proto().put(1, "room_join").put(6, room)
-                .put(9, roomPassword).put(13, 0L).bytes());
+        for (String n : roomNames) {
+            String password = roomPasswords.get(roomKey(n));
+            sendTracked(socket, new Proto().put(1, "room_join").put(6, n)
+                    .put(9, password == null ? roomPassword : password).put(13, 0L).bytes());
+        }
     }
 
     /** Sends frames one at a time, 1.5 s apart, and drops them if the queue grows too long. */
@@ -370,21 +411,24 @@ final class TalkinClient {
     /** Builds/uploads the welcome image off the socket worker so heartbeat scheduling is never blocked. */
     private void queueWelcomeCard(final String member, final String avatar, final Wire target) {
         if (target == null || welcomeExecutor.isShutdown()) return;
+        final String cardRoom = room;
         try {
             welcomeExecutor.execute(new Runnable() {
                 @Override public void run() {
                     try {
-                        final String imageUrl = WelcomeCard.createAndUpload(appContext, member, room, avatar);
+                        final String imageUrl = WelcomeCard.createAndUpload(appContext, member, cardRoom, avatar);
                         TalkinClient.this.run(target, new Runnable() {
                             @Override public void run() {
+                                enterRoom(cardRoom);
                                 send(new Proto().put(1, "room_message").put(2, "image")
-                                        .put(6, room).put(7, imageUrl).bytes());
+                                        .put(6, cardRoom).put(7, imageUrl).bytes());
                                 listener.onStatus("تم إرسال بطاقة الترحيب للعضو " + member, true);
                             }
                         });
                     } catch (Exception error) {
                         TalkinClient.this.run(target, new Runnable() {
                             @Override public void run() {
+                                enterRoom(cardRoom);
                                 say(BotEngine.getWelcomeMessage(member));
                                 listener.onStatus("تعذر إنشاء بطاقة الترحيب؛ أُرسلت رسالة نصية بديلة للعضو "
                                         + member, true);
@@ -418,25 +462,37 @@ final class TalkinClient {
     void setBrain(final BotBrain.Config cfg, final BotBrain.Store store) {
         if (worker.isShutdown()) return;
         worker.execute(new Runnable() { @Override public void run() {
-            if (brain != null) brain.stopAnnounce();
-            brain = new BotBrain(cfg, store, new BotBrain.Out() {
-                @Override public void room(String text) { say(text); }
-                @Override public void dm(String to, String text) {
-                    for (String part : TextChunks.split(text, TextChunks.MAX)) {
-                        send(new Proto().put(1, "chat_message").put(2, "text").put(4, to).put(5, part).bytes());
+            stopAllAnnounce();
+            brains.clear();
+            BotBrain first = null;
+            for (final String roomName : roomNames) {
+                BotBrain created = new BotBrain(cfg, store, new BotBrain.Out() {
+                    @Override public void room(String text) {
+                        enterRoom(roomName);
+                        say(text);
                     }
-                }
-                @Override public void kick(String u) {
-                    send(new Proto().put(1, "room_admin").put(2, "kick").put(4, u).put(6, room).put(11, "none").bytes());
-                }
-                @Override public void image(String url) {
-                    send(new Proto().put(1, "room_message").put(2, "image").put(6, room).put(7, url).bytes());
-                }
-                @Override public void ban(String u) {
-                    send(new Proto().put(1, "room_admin").put(2, "change_role").put(4, u).put(6, room).put(11, "outcast").bytes());
-                }
-            }, worker, user);
-            if (roomJoined) brain.startAnnounce();
+                    @Override public void dm(String to, String text) {
+                        for (String part : TextChunks.split(text, TextChunks.MAX)) {
+                            send(new Proto().put(1, "chat_message").put(2, "text").put(4, to).put(5, part).bytes());
+                        }
+                    }
+                    @Override public void kick(String u) {
+                        send(new Proto().put(1, "room_admin").put(2, "kick").put(4, u).put(6, roomName).put(11, "none").bytes());
+                    }
+                    @Override public void image(String url) {
+                        send(new Proto().put(1, "room_message").put(2, "image").put(6, roomName).put(7, url).bytes());
+                    }
+                    @Override public void ban(String u) {
+                        send(new Proto().put(1, "room_admin").put(2, "change_role").put(4, u).put(6, roomName).put(11, "outcast").bytes());
+                    }
+                }, worker, user, first);
+                if (first == null) first = created;
+                brains.put(roomKey(roomName), created);
+            }
+            enterRoom(room);
+            for (String n : roomNames) {
+                if (joinedRooms.contains(roomKey(n))) brains.get(roomKey(n)).startAnnounce();
+            }
         } });
     }
 
@@ -445,7 +501,11 @@ final class TalkinClient {
         if (text == null || text.trim().isEmpty() || worker.isShutdown()) return;
         worker.execute(new Runnable() { @Override public void run() {
             if (!stopped && roomJoined && socket != null) {
-                say(text.trim());
+                String keep = room;
+                for (String n : roomNames) {
+                    if (joinedRooms.contains(roomKey(n)) && enterRoom(n)) say(text.trim());
+                }
+                enterRoom(keep);
             } else {
                 listener.onStatus("لم يُرسل المنشور: البوت ليس داخل الغرفة حالياً", false);
             }
@@ -519,6 +579,7 @@ final class TalkinClient {
     private void queueAiReply(final String sender, final String prompt, final Wire target,
                               final boolean auto) {
         if (target == null || aiExecutor.isShutdown() || prompt == null || prompt.trim().isEmpty()) return;
+        final String replyRoom = room;
         final String cleanPrompt = prompt.trim();
         if (cleanPrompt.length() > 1000) {
             say("رسالتك طويلة؛ اختصر سؤالك وحاول مرة ثانية.");
@@ -567,7 +628,7 @@ final class TalkinClient {
                                     if (encoded.isEmpty()) throw new java.io.IOException("لم تصل بيانات الصورة");
                                     byte[] imageBytes = Base64.decode(encoded, Base64.DEFAULT);
                                     uploadedImageUrl = RoomImageUpload.upload(
-                                            imageBytes, result.optString("mimeType", "image/jpeg"), user, room);
+                                            imageBytes, result.optString("mimeType", "image/jpeg"), user, replyRoom);
                                 }
                             } else {
                                 answer = result.optString("reply",
@@ -584,7 +645,7 @@ final class TalkinClient {
                     final String finalImageUrl = uploadedImageUrl;
                     TalkinClient.this.run(target, new Runnable() {
                         @Override public void run() {
-                            if (roomJoined && room != null && !stopped) {
+                            if (!stopped && enterRoom(replyRoom) && joinedRooms.contains(roomKey(replyRoom))) {
                                 if (finalImageUrl != null) {
                                     send(new Proto().put(1, "room_message").put(2, "image")
                                             .put(6, room).put(7, finalImageUrl).bytes());
@@ -799,11 +860,10 @@ final class TalkinClient {
             lastFrameNumber = f.number(1);
             if (seen.add(f.number(1))) listener.onStatus("إطار من الخادم رقم " + f.number(1), true);
             if (f.number(1) == 99) {
-                // Test mode: record server heartbeats but do not send the protocol "ok" reply.
+                // The official app answers every server heartbeat with an "ok" frame, right away.
                 heartbeatCount++;
                 lastHeartbeatAt = now;
-                listener.onStatus("نبضة الخادم 99 #" + heartbeatCount
-                        + "؛ تم تعطيل رد ok في هذا الاختبار", true);
+                sendTracked(socket, new Proto().put(1, "ok").bytes());
                 return;
             }
             if (f.number(1) == 16) {
@@ -815,16 +875,19 @@ final class TalkinClient {
                 String type = e.text(1);
                 String from = e.text(2).isEmpty() ? e.text(22) : e.text(2);
                 String problem = roomProblem(type);
+                boolean known = enterRoom(e.text(13));
                 if (problem != null) {
-                    roomJoined = false;
-                    listener.onStatus(problem, false);
-                } else if (type.equals("you_joined") || type.equals("you_rejoined")) {
+                    if (known) joinedRooms.remove(roomKey(room));
+                    roomJoined = !joinedRooms.isEmpty();
+                    listener.onStatus(problem + (known && roomNames.size() > 1 ? " (" + room + ")" : ""), false);
+                } else if (known && (type.equals("you_joined") || type.equals("you_rejoined"))) {
                     delay = 2;
+                    joinedRooms.add(roomKey(room));
                     roomJoined = true;
                     if (brain != null) brain.setMembers(e.texts(40));
                     if (brain != null) brain.startAnnounce();
                     listener.onStatus("البوت داخل الغرفة: " + room, true);
-                } else if (roomJoined && !from.equalsIgnoreCase(user) && room.equalsIgnoreCase(e.text(13))) {
+                } else if (known && joinedRooms.contains(roomKey(room)) && !from.equalsIgnoreCase(user)) {
                     if (type.equals("user_joined") || type.equals("joined")) {
                         if (brain != null) brain.onJoin(from);
                         long welcomeAt = System.currentTimeMillis();
@@ -846,6 +909,7 @@ final class TalkinClient {
                     }
                 }
             } else if (f.number(1) == 12 && f.has(9)) {
+                enterRoom(roomNames.get(0));
                 Proto m = Proto.parse(f.raw(9));
                 String sender = m.text(3);
                 if (m.text(1).equals("text") && !sender.equalsIgnoreCase(user)) {

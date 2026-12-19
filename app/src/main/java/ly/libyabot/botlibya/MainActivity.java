@@ -190,7 +190,7 @@ public class MainActivity extends Activity {
 
         addSpace();
 
-        box.addView(makeText("اسم الغرفة"));
+        box.addView(makeText("اسم الغرفة (لعدة غرف افصل بينها بفاصلة، ولغرفة بكلمة مرور اكتب اسم=كلمة)"));
 
         room = makeInput("اسم الغرفة");
         room.setText(prefs.getString("room", "ليبيا"));

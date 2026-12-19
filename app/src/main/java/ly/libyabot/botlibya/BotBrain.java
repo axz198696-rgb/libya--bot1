@@ -74,7 +74,7 @@ final class BotBrain {
     private final Config cfg;
     private final Random rnd = new Random();
     private final Map<String, String> members = new LinkedHashMap<>();
-    private final Map<String, Integer> points = new HashMap<>();
+    private final Map<String, Integer> points;
     private final Map<String, Integer> strikes = new HashMap<>();
     private final Map<String, Long> cooldown = new HashMap<>();
     private int quiz = -1;
@@ -88,12 +88,18 @@ final class BotBrain {
     private ScheduledFuture<?> announceTask;
 
     BotBrain(Config cfg, Store store, Out out, ScheduledExecutorService worker, String self) {
+        this(cfg, store, out, worker, self, null);
+    }
+
+    /** With shareWith set, this room uses the same points table (one leaderboard for all rooms). */
+    BotBrain(Config cfg, Store store, Out out, ScheduledExecutorService worker, String self, BotBrain shareWith) {
         this.cfg = cfg;
         this.store = store;
         this.out = out;
         this.worker = worker;
         this.self = self;
-        String saved = store == null ? null : store.load();
+        this.points = shareWith != null ? shareWith.points : new HashMap<String, Integer>();
+        String saved = store == null || shareWith != null ? null : store.load();
         if (saved != null) {
             for (String line : saved.split("\n")) {
                 int i = line.lastIndexOf('\t');
