@@ -727,12 +727,12 @@ final class TalkinClient {
                     pendingPost.mode = "text";
                     reply(from + "، أرسل نص المنشور الآن خلال دقيقة. اكتب «إلغاء» للتراجع.");
                 } else if (choice.equals("2") || choice.equals("صورة") || choice.equals("صور")) {
-                    pendingPost.mode = "image";
-                    reply("تم اختيار الصورة. استقبال الصور من رسائل الغرفة يحتاج ربط حدث الصورة الوارد؛ هذا الجزء قيد التجهيز. اكتب «إلغاء» للتراجع.");
+                    pendingPostRequests.remove(senderKey);
+                    reply("نشر الصور قيد الربط مع رسائل الصور الواردة. لم يُنشأ منشور؛ أعد المحاولة لاحقاً.");
                 } else if (choice.equals("3") || choice.equals("صوت") || choice.equals("اغنية")
                         || choice.equals("أغنية") || choice.equals("اغاني") || choice.equals("أغاني")) {
-                    pendingPost.mode = "audio";
-                    reply("تم اختيار الصوت. استقبال ونشر الصوت يحتاج تثبيت صيغة بروتوكول Talkinchat أولاً. اكتب «إلغاء» للتراجع.");
+                    pendingPostRequests.remove(senderKey);
+                    reply("نشر الصوت قيد التحليل حتى نثبت صيغة Talkinchat. لم يُنشأ منشور؛ أعد المحاولة لاحقاً.");
                 } else {
                     reply("اختر نوع المنشور بإرسال: 1 نص، 2 صورة، 3 صوت. أو اكتب «إلغاء».");
                 }
@@ -749,8 +749,6 @@ final class TalkinClient {
                 }
                 return;
             }
-            // Media modes remain pending until their incoming protocol handlers are implemented.
-            return;
         }
 
         if (incoming.equals("نشر") || incoming.equals("!نشر")) {
