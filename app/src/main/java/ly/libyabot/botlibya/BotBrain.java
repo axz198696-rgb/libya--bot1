@@ -104,7 +104,8 @@ final class BotBrain {
                     catch (NumberFormatException ignored) { }
                 }
             }
-        }        this.games = new GameHub(new GameHub.Out() {
+        }
+        this.games = new GameHub(new GameHub.Out() {
             @Override public void room(String text) { out.room(text); }
             @Override public void dm(String user, String text) { out.dm(user, text); }
         }, new GameHub.Points() {
