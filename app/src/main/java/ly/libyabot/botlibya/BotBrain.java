@@ -88,6 +88,7 @@ final class BotBrain {
     private boolean duelOn;
     private ScheduledFuture<?> announceTask;
     private final GameHub games;
+    private boolean warGameActive;
 
     BotBrain(Config cfg, Store store, Out out, ScheduledExecutorService worker, String self) {
         this.cfg = cfg;
@@ -122,7 +123,24 @@ final class BotBrain {
         if (t.isEmpty()) return false;
         boolean admin = isAdmin(role);
         if (!admin && hasBadWord(t)) { strike(from); return true; }
-        // TEMP DIAGNOSTIC: game dispatch disabled to isolate room-entry disconnects.
+        // Only the first room game (Tribal War) is enabled during the stability test.
+        String gameText = norm(t);
+        boolean startWar = gameText.equals("حرب") || gameText.equals("حرب القبائل")
+                || gameText.equals("ابدأ حرب القبائل");
+        boolean warAction = gameText.startsWith("فريق احمر") || gameText.startsWith("فريق ازرق")
+                || gameText.equals("هجوم") || gameText.equals("دفاع") || gameText.equals("انهاء الحرب");
+        if (startWar || (warGameActive && warAction)) {
+            try {
+                boolean handled = games.onText(from, t);
+                if (handled && startWar) warGameActive = true;
+                if (handled && gameText.equals("انهاء الحرب")) warGameActive = false;
+                if (handled) return true;
+            } catch (RuntimeException gameError) {
+                // A game failure must never escape into the Talkinchat receive loop.
+                if (startWar) warGameActive = false;
+                return true;
+            }
+        }
         if (isCommandMessage(t)) return command(from, admin, t);
         if (secret > 0 && t.matches("\\d{1,3}")) { guess(from, Integer.parseInt(t)); return true; }
         if (pendB != null && from.equalsIgnoreCase(pendB)) {
