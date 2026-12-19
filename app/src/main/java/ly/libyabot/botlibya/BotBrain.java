@@ -1,19 +1,16 @@
 package ly.libyabot.botlibya;
 
-import java.math.BigDecimal;
-import java.math.MathContext;
 import java.text.SimpleDateFormat;
 import java.util.*;
 import java.util.concurrent.*;
 
-/** Room features: protection, games, quiz, points, auto replies. Runs on the client's worker thread. */
+/** Room features: protection, remaining games and points. Runs on the client's worker thread. */
 final class BotBrain {
     interface Out {
         void room(String text);
         void dm(String to, String text);
         void kick(String user);
         void ban(String user);
-        void image(String url);
     }
 
     interface Store {
@@ -22,8 +19,7 @@ final class BotBrain {
     }
 
     static final class Config {
-        String farewell = "", dmReply = "", badWords = "", autoReplies = "", announce = "", special = "";
-        boolean specialPhoto = true;
+        String badWords = "", announce = "";
         int announceMinutes = 0;
     }
 
