@@ -739,10 +739,10 @@ final class TalkinClient {
                 return;
             }
             if ("text".equals(pendingPost.mode)) {
-                pendingPostRequests.remove(senderKey);
                 if (incoming.equals("نشر") || incoming.equals("!نشر")) {
                     reply("أرسل نص المنشور أو اكتب «إلغاء».");
                 } else {
+                    pendingPostRequests.remove(senderKey);
                     say(board.publish(from, incoming));
                     listener.onStatus("استلم البوت نص النشر من " + from
                             + " ووضعه للإرسال في الغرفة.", true);
