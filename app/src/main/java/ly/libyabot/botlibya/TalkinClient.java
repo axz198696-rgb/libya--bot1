@@ -350,7 +350,7 @@ final class TalkinClient {
 
     private String dmHelp(String from) {
         StringBuilder sb = new StringBuilder("🤖 أوامر الخاص:\n"
-                + "!time  !calc 2+3  !joke  !hikma  !luck  !dice  !coin  !points  !top\n"
+                + "!time  !joke  !hikma  !luck  !dice  !coin  !points  !top\n"
                 + "قلب / اعجبني / ما اعجبني [رقم المنشور]  |  منشور  |  المنشورات");
         if (access.isVip(from)) sb.append("\nنشر: لنشر منشور في الغرفة (اكتب نشر ثم النص)");
         if (access.isOwner(from)) sb.append("\nالمالك: VIP | إلغاء VIP | قائمة VIP | تحكم | إلغاء تحكم");
