@@ -15,7 +15,7 @@ public class BotEngine {
                 return "أوامر BOT-LIBYA:\n!help - المساعدة\n!status - حالة البوت";
 
             case "!status":
-                return "BOT-LIBYA يعمل."
+                return "BOT-LIBYA يعمل.";
 
             default:
                 return "";
