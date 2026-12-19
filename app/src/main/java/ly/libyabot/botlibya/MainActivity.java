@@ -24,6 +24,8 @@ import javax.net.ssl.SSLParameters;
 
 import java.net.InetSocketAddress;
 import java.io.OutputStream;
+import java.io.InputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
@@ -357,6 +359,19 @@ public class MainActivity extends Activity {
             }
         });
 
+        Button chooseImage = makeButton("اختيار صورة ونشرها");
+        box.addView(chooseImage);
+        chooseImage.setOnClickListener(v -> {
+            if (client == null) {
+                Toast.makeText(this, "شغّل البوت وادخل به الغرفة أولاً", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
+            pick.setType("image/*");
+            pick.addCategory(Intent.CATEGORY_OPENABLE);
+            startActivityForResult(Intent.createChooser(pick, "اختر صورة للنشر"), 731);
+        });
+
         logAnchor = addSectionAnchor();
         addSpace();
         box.addView(makeText("سجل النشاط"));
@@ -380,6 +395,44 @@ public class MainActivity extends Activity {
         addLog("مستقبل نص شاشة Talkinchat جاهز.");
     }
 
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != 731 || resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        if (client == null) {
+            Toast.makeText(this, "البوت غير متصل بالغرفة", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            android.net.Uri uri = data.getData();
+            String mime = getContentResolver().getType(uri);
+            if (mime == null || !mime.startsWith("image/")) {
+                Toast.makeText(this, "الملف المحدد ليس صورة", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            byte[] bytes;
+            try (InputStream in = getContentResolver().openInputStream(uri);
+                 ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                if (in == null) throw new java.io.IOException("تعذر فتح الصورة");
+                byte[] buffer = new byte[8192];
+                int count;
+                while ((count = in.read(buffer)) != -1) {
+                    if (out.size() + count > 6 * 1024 * 1024) {
+                        throw new java.io.IOException("حجم الصورة أكبر من 6 ميجابايت");
+                    }
+                    out.write(buffer, 0, count);
+                }
+                bytes = out.toByteArray();
+            }
+            client.publishImage(bytes, mime);
+            addLog("تم استلام الصورة ووضعها في طابور الرفع والنشر.");
+            Toast.makeText(this, "جاري رفع الصورة ونشرها", Toast.LENGTH_SHORT).show();
+        } catch (Exception error) {
+            addLog("تعذر تجهيز الصورة: " + error.getMessage());
+            Toast.makeText(this, "تعذر قراءة الصورة", Toast.LENGTH_SHORT).show();
+        }
+    }
 
     /** Adds a compact dashboard navigation row without changing the existing controls. */
     private void addDashboardNavigation() {
