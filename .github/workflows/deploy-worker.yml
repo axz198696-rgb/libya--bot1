@@ -2,16 +2,13 @@ name: Deploy BOT-LIBYA Cloudflare Worker
 
 on:
   workflow_dispatch:
-  push:
-    branches: [ "feature/twelve-room-games" ]
-    paths: [ "cloudflare-worker/**" ]
 
 permissions:
   contents: read
 
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/feature/twelve-room-games'
+    if: github.ref == 'refs/heads/feature/web-search-youtube-links'
     runs-on: ubuntu-latest
     steps:
       - name: Check out deployment branch
