@@ -239,13 +239,41 @@ async function searchWeb(query) {
   return { type: "text", reply: "🔎 نتائج البحث عن: " + q + "\n\n" + lines.join("\n\n") };
 }
 
-function youtubeSearch(query) {
-  const q = String(query || "").trim();
-  const url = "https://www.youtube.com/results?search_query=" + encodeURIComponent(q || "اغاني ليبية");
+async function searchMusic(query) {
+  const q = String(query || "").trim().slice(0, 120) || "اغاني ليبية";
+  const url = new URL("https://api.deezer.com/search");
+  url.searchParams.set("q", q);
+  url.searchParams.set("limit", "5");
+  const response = await fetch(url.toString(), {
+    headers: { "Accept": "application/json", "User-Agent": "BOT-LIBYA/1.0" },
+    signal: AbortSignal.timeout(12000)
+  });
+  if (!response.ok) throw new Error("Music search failed: HTTP " + response.status);
+  const data = await response.json();
+  const tracks = Array.isArray(data.data) ? data.data : [];
+  const results = tracks.slice(0, 5).filter(x => x && x.title && x.artist && x.link);
+  const youtubeUrl = "https://www.youtube.com/results?search_query=" + encodeURIComponent(q);
+  if (!results.length) {
+    return {
+      type: "text",
+      reply: "🎵 ما لقيتش نتائج أغاني مباشرة لعبارة: " + q
+        + "\nجرّب البحث في يوتيوب من هنا:\n" + youtubeUrl
+    };
+  }
+  const lines = results.map((track, index) => {
+    const title = String(track.title).replace(/\\s+/g, " ").slice(0, 100);
+    const artist = String(track.artist?.name || "فنان غير معروف").slice(0, 80);
+    const album = String(track.album?.title || "").slice(0, 80);
+    const preview = typeof track.preview === "string" && /^https:\/\//i.test(track.preview)
+      ? "\n🎧 معاينة 30 ثانية: " + track.preview : "";
+    return (index + 1) + ". " + title + " — " + artist
+      + (album ? "\n💿 الألبوم: " + album : "")
+      + "\n🔗 الاستماع والتفاصيل: " + track.link + preview;
+  });
   return {
     type: "text",
-    reply: "🎵 هذي روابط نتائج يوتيوب للبحث عن: " + (q || "أغاني") + "\n" + url
-      + "\n\nملاحظة: هذا رابط بحث مباشر؛ اختار الأغنية أو النسخة اللي تبيها من النتائج."
+    reply: "🎵 نتائج البحث عن: " + q + "\n\n" + lines.join("\n\n")
+      + "\n\n▶️ نتائج إضافية على يوتيوب: " + youtubeUrl
   };
 }
 
@@ -263,7 +291,7 @@ export default {
       if (!message || message.length > 2000) return json({ error: "Invalid message" }, 400);
 
       const musicQuery = youtubeIntent(message);
-      if (musicQuery !== null) return json(youtubeSearch(musicQuery));
+      if (musicQuery !== null) return json(await searchMusic(musicQuery));
 
       const searchQuery = webSearchIntent(message);
       if (searchQuery) {
