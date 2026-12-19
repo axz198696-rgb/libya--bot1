@@ -497,27 +497,21 @@ final class TalkinClient {
     private static boolean isMediaSearchCommand(String text) {
         if (text == null) return false;
         String value = text.trim();
-        if (value.startsWith("يا بوت ")) value = value.substring(7).trim();
-        else if (value.startsWith("بوت ")) value = value.substring(4).trim();
-        return value.startsWith("ابحث عن صور ") || value.startsWith("ابحث لي عن صور ")
+        boolean image = value.startsWith("ابحث عن صور ") || value.startsWith("ابحث لي عن صور ")
                 || value.startsWith("ابحث عن صورة ") || value.startsWith("ابحث لي عن صورة ")
                 || value.startsWith("دور على صور ") || value.startsWith("دور لي على صور ")
                 || value.startsWith("دور على صورة ") || value.startsWith("دور لي على صورة ")
                 || value.startsWith("هات صور عن ") || value.startsWith("هات لي صور عن ")
                 || value.startsWith("نبي صور عن ") || value.startsWith("صور عن ")
-                || value.startsWith("صورة عن ")
-                || value.startsWith("هات أغنية") || value.startsWith("هات اغنية")
-                || value.startsWith("هات أغاني") || value.startsWith("هات اغاني")
-                || value.startsWith("جيب أغنية") || value.startsWith("جيب اغنية")
-                || value.startsWith("ابحث عن أغنية") || value.startsWith("ابحث عن اغنية")
-                || value.startsWith("ابحث لي عن أغنية") || value.startsWith("ابحث لي عن اغنية")
-                || value.startsWith("ابحث عن أغاني") || value.startsWith("ابحث عن اغاني")
-                || value.startsWith("ابحث لي عن أغاني") || value.startsWith("ابحث لي عن اغاني")
-                || value.startsWith("نبي أغنية") || value.startsWith("نبي اغنية")
-                || value.startsWith("نبي أغاني") || value.startsWith("نبي اغاني")
-                || value.startsWith("دور على أغنية") || value.startsWith("دور على اغنية")
-                || value.startsWith("دور لي على أغنية") || value.startsWith("دور لي على اغنية")
-                || value.startsWith("يوتيوب ");
+                || value.startsWith("صورة عن ");
+        boolean musicWord = value.contains("أغنية") || value.contains("اغنية")
+                || value.contains("أغاني") || value.contains("اغاني") || value.contains("موسيقى");
+        boolean musicAction = value.startsWith("هات ") || value.startsWith("هات لي ")
+                || value.startsWith("جيب ") || value.startsWith("جيب لي ")
+                || value.startsWith("ابحث عن ") || value.startsWith("ابحث لي عن ")
+                || value.startsWith("نبي ") || value.startsWith("دور على ")
+                || value.startsWith("دور لي على ") || value.startsWith("يوتيوب ");
+        return image || (musicWord && musicAction);
     }
 
     /** Cheap local gate; the Worker makes the final decision before speaking. */
