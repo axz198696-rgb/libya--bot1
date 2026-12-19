@@ -18,7 +18,7 @@ final class GameHub {
     private final LinkedHashMap<String,String> players = new LinkedHashMap<>();
     private final HashMap<String,String> teams = new HashMap<>();
     private final HashMap<String,String> roles = new HashMap<>();
-    private final HashMap<String,Integer> votes = new HashMap<>();
+    private final HashMap<String,String> votes = new HashMap<>();
     private String mode = "";
     private String host = "";
     private String answer = "";
@@ -318,7 +318,7 @@ final class GameHub {
 
     private void scheduleTimeout(int seconds, final String message) {
         final long id=++roundId;
-        worker.schedule(new Runnable(){@Override public void run(){if(!mode.isEmpty() && roundId==id){out.room("⌛ "+message); reset();}}},seconds,TimeUnit.SECONDS);
+        worker.schedule(new Runnable(){@Override public void run(){if(!mode.isEmpty() && roundId==id){out.room("⌛ "+message); if(mode.equals("auction")) finishAuction(); else reset();}}},seconds,TimeUnit.SECONDS);
     }
     private void cancelTimer() { roundId++; }
     private void reset() { cancelTimer(); mode=""; host=""; players.clear(); teams.clear(); roles.clear(); votes.clear(); leader=""; started=false; answer=""; }
