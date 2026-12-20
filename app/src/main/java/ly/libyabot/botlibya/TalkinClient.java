@@ -36,6 +36,13 @@ final class TalkinClient {
     private final java.util.Map<String, String> roomPasswords = new java.util.HashMap<>();
     private final java.util.Set<String> joinedRooms = new java.util.HashSet<>();
     private final java.util.Set<String> failedRooms = new java.util.HashSet<>();
+    /** Key of the configured room being handled (stable even if the server spells the name differently). */
+    private String roomId = "";
+    /** The server's spelling of a room -> the room as typed in the settings. */
+    private final java.util.Map<String, String> roomAliases = new java.util.HashMap<>();
+    /** Configured room key -> the name exactly as the server writes it (used when sending). */
+    private final java.util.Map<String, String> serverNames = new java.util.HashMap<>();
+    private final java.util.Set<String> unknownSeen = new java.util.HashSet<>();
     private final java.util.Map<String, BotBrain> brains = new java.util.HashMap<>();
     private final Context appContext;
     private final ExecutorService welcomeExecutor = Executors.newSingleThreadExecutor();
@@ -115,14 +122,27 @@ final class TalkinClient {
     private boolean enterRoom(String name) {
         String key = roomKey(name);
         if (key.isEmpty() && roomNames.size() == 1) key = roomKey(roomNames.get(0));
+        String alias = roomAliases.get(key);
+        if (alias != null) key = roomKey(alias);
         for (String n : roomNames) {
             if (roomKey(n).equals(key)) {
-                room = n;
+                String canonical = serverNames.get(key);
+                room = canonical != null ? canonical : n;
+                roomId = key;
                 brain = brains.get(key);
                 return true;
             }
         }
         return false;
+    }
+
+    /** The first configured room the server has not confirmed yet, in the order the joins were sent. */
+    private String firstPendingRoom() {
+        for (String n : roomNames) {
+            String key = roomKey(n);
+            if (!joinedRooms.contains(key) && !failedRooms.contains(key)) return n;
+        }
+        return null;
     }
 
     private void stopAllAnnounce() {
@@ -691,7 +711,7 @@ final class TalkinClient {
                     final String finalImageUrl = uploadedImageUrl;
                     TalkinClient.this.run(target, new Runnable() {
                         @Override public void run() {
-                            if (!stopped && enterRoom(replyRoom) && joinedRooms.contains(roomKey(replyRoom))) {
+                            if (!stopped && enterRoom(replyRoom) && joinedRooms.contains(roomId)) {
                                 if (finalImageUrl != null) {
                                     send(new Proto().put(1, "room_message").put(2, "image")
                                             .put(6, room).put(7, finalImageUrl).bytes());
@@ -921,22 +941,49 @@ final class TalkinClient {
                 String type = e.text(1);
                 String from = e.text(2).isEmpty() ? e.text(22) : e.text(2);
                 String problem = roomProblem(type);
-                boolean known = enterRoom(e.text(13));
+                String eventRoom = e.text(13);
+                boolean known = enterRoom(eventRoom);
+                boolean joinType = type.equals("you_joined") || type.equals("you_rejoined");
+                if (!known && joinType && !eventRoom.isEmpty()) {
+                    // The server writes this room differently from the settings: link it to the next unconfirmed room.
+                    String pending = firstPendingRoom();
+                    if (pending != null) {
+                        roomAliases.put(roomKey(eventRoom), pending);
+                        known = enterRoom(eventRoom);
+                        listener.onStatus("الخادم يسمّي الغرفة «" + eventRoom + "»؛ ربطتها بالغرفة المكتوبة «" + pending + "»", true);
+                    }
+                }
+                if (known && joinType && !eventRoom.isEmpty() && !eventRoom.equals(room)) {
+                    serverNames.put(roomId, eventRoom); // send with the server's own spelling
+                    room = eventRoom;
+                }
+                if (!known && !joinType && problem == null && unknownSeen.size() < 6
+                        && unknownSeen.add(eventRoom.isEmpty() ? "(بلا اسم)" : eventRoom)) {
+                    listener.onStatus("وصل حدث «" + type + "» من غرفة غير معروفة «"
+                            + (eventRoom.isEmpty() ? "بلا اسم" : eventRoom) + "»؛ الغرف المضبوطة: " + roomNames, false);
+                }
                 if (problem != null) {
                     if (known) {
-                        joinedRooms.remove(roomKey(room));
-                        failedRooms.add(roomKey(room)); // wrong password, full, not allowed: do not keep retrying
+                        joinedRooms.remove(roomId);
+                        failedRooms.add(roomId); // wrong password, full, not allowed: do not keep retrying
                     }
                     roomJoined = !joinedRooms.isEmpty();
                     listener.onStatus(problem + (known && roomNames.size() > 1 ? " (" + room + ")" : ""), false);
-                } else if (known && (type.equals("you_joined") || type.equals("you_rejoined"))) {
+                } else if (known && joinType) {
                     delay = 2;
-                    joinedRooms.add(roomKey(room));
+                    joinedRooms.add(roomId);
                     roomJoined = true;
                     if (brain != null) brain.setMembers(e.texts(40));
                     if (brain != null) brain.startAnnounce();
                     listener.onStatus("البوت داخل الغرفة: " + room, true);
-                } else if (known && joinedRooms.contains(roomKey(room)) && !from.equalsIgnoreCase(user)) {
+                } else if (known && !from.equalsIgnoreCase(user)) {
+                    if (!joinedRooms.contains(roomId)) {
+                        // Events from this room are arriving, so the bot is in it even without a join confirmation.
+                        joinedRooms.add(roomId);
+                        roomJoined = true;
+                        if (brain != null) brain.startAnnounce();
+                        listener.onStatus("وصلت أحداث الغرفة «" + room + "» فاعتبرتها مفتوحة", true);
+                    }
                     if (type.equals("user_joined") || type.equals("joined")) {
                         if (brain != null) brain.onJoin(from);
                         long welcomeAt = System.currentTimeMillis();
