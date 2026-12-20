@@ -60,6 +60,7 @@ public class MainActivity extends Activity {
 
     private CheckBox autoWelcome;
     private static TalkinClient client;
+    private static final java.util.List<TalkinClient> roomClients = new java.util.ArrayList<>();
     private static MainActivity ui;
     private android.net.ConnectivityManager.NetworkCallback netCallback;
     private String lastNet = "";
@@ -194,6 +195,9 @@ public class MainActivity extends Activity {
         box.addView(makeText("اسم الغرفة"));
 
         room = makeInput("اسم الغرفة");
+        room.setSingleLine(false);
+        room.setMinLines(2);
+        room.setHint("أسماء الغرف (افصل بينها بفاصلة أو سطر جديد)");
         room.setText(prefs.getString("room", "ليبيا"));
         box.addView(room);
         roomPassword = makeInput("كلمة مرور الغرفة (اختياري)");
@@ -353,8 +357,8 @@ public class MainActivity extends Activity {
                 addLog("لم يُرسل المنشور: شغّل البوت وادخل به الغرفة أولاً.");
                 Toast.makeText(this, "البوت غير متصل بالغرفة", Toast.LENGTH_SHORT).show();
             } else {
-                client.publishText(post);
-                addLog("تم وضع طلب المنشور النصي في طابور الإرسال للغرفة الحالية.");
+                RoomBroadcastHub.broadcastText(post);
+                addLog("تم وضع المنشور النصي في طابور الإرسال لكل الغرف المتصلة.");
                 roomPost.setText("");
             }
         });
@@ -425,8 +429,10 @@ public class MainActivity extends Activity {
                 }
                 bytes = out.toByteArray();
             }
-            client.publishImage(bytes, mime);
-            addLog("تم استلام الصورة ووضعها في طابور الرفع والنشر.");
+            for (TalkinClient roomClient : new java.util.ArrayList<>(roomClients)) {
+                roomClient.publishImage(bytes, mime);
+            }
+            addLog("تم استلام الصورة ووضعها في طابور الرفع والنشر لكل الغرف المتصلة.");
             Toast.makeText(this, "جاري رفع الصورة ونشرها", Toast.LENGTH_SHORT).show();
         } catch (Exception error) {
             addLog("تعذر تجهيز الصورة: " + error.getMessage());
@@ -496,9 +502,16 @@ public class MainActivity extends Activity {
         saveSettings();
         String user = username.getText().toString().trim();
         String pass = password.getText().toString();
-        String selectedRoom = room.getText().toString().trim();
-        if (user.isEmpty() || pass.isEmpty() || selectedRoom.isEmpty()) {
-            addLog("أدخل المعرّف وكلمة المرور واسم الغرفة.");
+        String roomsText = room.getText().toString().trim();
+        java.util.LinkedHashMap<String, String> selectedRooms = new java.util.LinkedHashMap<>();
+        for (String item : roomsText.split("[,;\\n]+")) {
+            String name = item.trim();
+            if (!name.isEmpty()) {
+                selectedRooms.put(name.toLowerCase(java.util.Locale.ROOT), name);
+            }
+        }
+        if (user.isEmpty() || pass.isEmpty() || selectedRooms.isEmpty()) {
+            addLog("أدخل معرّف الحساب وكلمة المرور واسم غرفة واحدة على الأقل.");
             return;
         }
         stopBot();
@@ -516,15 +529,21 @@ public class MainActivity extends Activity {
         if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(service);
         else startService(service);
 
-        client = new TalkinClient(user, pass, selectedRoom,
-                roomPassword.getText().toString().trim(), deviceId, prefs, getApplicationContext(), (text, online) -> {
-            MainActivity a = ui;
-            if (a != null) a.runOnUiThread(() -> a.show(text, online));
-        });
         saveFeatures();
-        client.setBrain(brainConfig(), brainStore());
-        client.setStatus(profileStatus.getText().toString());
-        client.start();
+        for (String selectedRoom : selectedRooms.values()) {
+            TalkinClient roomClient = new TalkinClient(user, pass, selectedRoom,
+                    roomPassword.getText().toString().trim(), deviceId, prefs, getApplicationContext(), (text, online) -> {
+                MainActivity a = ui;
+                if (a != null) a.runOnUiThread(() -> a.show(text, online));
+            });
+            roomClients.add(roomClient);
+            RoomBroadcastHub.register(roomClient);
+            roomClient.setBrain(brainConfig(), brainStore());
+            roomClient.setStatus(profileStatus.getText().toString());
+            roomClient.start();
+        }
+        client = roomClients.isEmpty() ? null : roomClients.get(0);
+        addLog("بدأ تشغيل الحساب نفسه عبر " + roomClients.size() + " اتصال غرفة.");
         watchNetwork();
     }
 
@@ -578,9 +597,7 @@ public class MainActivity extends Activity {
         status.setTextColor(online ? Color.GREEN : Color.RED);
         addLog(text);
         if (text != null && text.startsWith("رفض الخادم الدخول:")) {
-            client = null;
-            unwatchNetwork();
-            stopService(new Intent(this, BotService.class));
+            addLog("تعذر دخول إحدى الغرف؛ تستمر الاتصالات الأخرى إن كانت متصلة.");
         }
     }
 
@@ -611,10 +628,12 @@ public class MainActivity extends Activity {
 
 
     private void stopBot() {
-        if (client != null) {
-            client.stop();
-            client = null;
+        for (TalkinClient roomClient : new java.util.ArrayList<>(roomClients)) {
+            RoomBroadcastHub.unregister(roomClient);
+            roomClient.stop();
         }
+        roomClients.clear();
+        client = null;
         unwatchNetwork();
         stopService(new android.content.Intent(this, BotService.class));
     }
