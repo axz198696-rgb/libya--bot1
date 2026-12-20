@@ -743,7 +743,8 @@ final class TalkinClient {
                     reply("أرسل نص المنشور أو اكتب «إلغاء».");
                 } else {
                     pendingPostRequests.remove(senderKey);
-                    say(board.publish(from, incoming));
+                    String publishedPost = board.publish(from, incoming);
+                    RoomBroadcastHub.broadcastText(publishedPost);
                     listener.onStatus("استلم البوت نص النشر من " + from
                             + " ووضعه للإرسال في الغرفة.", true);
                 }
