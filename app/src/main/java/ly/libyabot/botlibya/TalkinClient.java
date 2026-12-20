@@ -35,6 +35,7 @@ final class TalkinClient {
     private final java.util.List<String> roomNames = new java.util.ArrayList<>();
     private final java.util.Map<String, String> roomPasswords = new java.util.HashMap<>();
     private final java.util.Set<String> joinedRooms = new java.util.HashSet<>();
+    private final java.util.Set<String> failedRooms = new java.util.HashSet<>();
     private final java.util.Map<String, BotBrain> brains = new java.util.HashMap<>();
     private final Context appContext;
     private final ExecutorService welcomeExecutor = Executors.newSingleThreadExecutor();
@@ -337,6 +338,7 @@ final class TalkinClient {
         if (keepTask != null) keepTask.cancel(false);
         stopAllAnnounce();
         joinedRooms.clear();
+        failedRooms.clear();
         listener.onStatus("انقطع: " + diagnostic + " — إعادة المحاولة بعد " + delay + " ث", false);
         worker.schedule(connectTask, delay, TimeUnit.SECONDS);
         delay = Math.min(delay * 2, 60);
@@ -345,11 +347,43 @@ final class TalkinClient {
     private void join() {
         if (joinSent) return;
         joinSent = true;
-        for (String n : roomNames) {
-            String password = roomPasswords.get(roomKey(n));
-            sendTracked(socket, new Proto().put(1, "room_join").put(6, n)
+        failedRooms.clear();
+        for (int i = 0; i < roomNames.size(); i++) scheduleJoin(roomNames.get(i), i * 1500L);
+        scheduleJoinCheck(1);
+    }
+
+    /** Asks to join one room, spaced out so the server never sees a burst of joins. */
+    private void scheduleJoin(final String name, long delayMs) {
+        final Wire w = socket;
+        worker.schedule(new Runnable() { @Override public void run() {
+            String key = roomKey(name);
+            if (stopped || w != socket || joinedRooms.contains(key) || failedRooms.contains(key)) return;
+            String password = roomPasswords.get(key);
+            sendTracked(w, new Proto().put(1, "room_join").put(6, name)
                     .put(9, password == null ? roomPassword : password).put(13, 0L).bytes());
-        }
+        } }, delayMs, TimeUnit.MILLISECONDS);
+    }
+
+    /** After a while, joins again any room the server did not confirm (up to three times). */
+    private void scheduleJoinCheck(final int attempt) {
+        final Wire w = socket;
+        worker.schedule(new Runnable() { @Override public void run() {
+            if (stopped || w != socket) return;
+            int delayStep = 0;
+            boolean missing = false;
+            for (String n : roomNames) {
+                String key = roomKey(n);
+                if (joinedRooms.contains(key) || failedRooms.contains(key)) continue;
+                missing = true;
+                if (attempt <= 3) {
+                    listener.onStatus("لم يؤكد الخادم دخول الغرفة «" + n + "»؛ إعادة المحاولة " + attempt, false);
+                    scheduleJoin(n, delayStep++ * 1500L);
+                } else {
+                    listener.onStatus("تعذر دخول الغرفة «" + n + "»؛ تحقق من الاسم أو كلمة المرور أو العضوية", false);
+                }
+            }
+            if (missing && attempt <= 3) scheduleJoinCheck(attempt + 1);
+        } }, 12, TimeUnit.SECONDS);
     }
 
     /** Sends frames one at a time, 1.5 s apart, and drops them if the queue grows too long. */
@@ -357,7 +391,7 @@ final class TalkinClient {
         if (worker.isShutdown() || socket == null) return;
         long now = System.currentTimeMillis();
         long at = Math.max(now, lastSend + 1500);
-        if (at - now > 20000) return;
+        if (at - now > 45000) return; // room for a post sent to several rooms
         lastSend = at;
         final Wire ws = socket;
         worker.schedule(new Runnable() { @Override public void run() {
@@ -496,16 +530,28 @@ final class TalkinClient {
         } });
     }
 
+    /** Numbers the post and sends the same text to every room the bot has joined. */
+    private void broadcastPost(String author, String text, String originRoom) {
+        String message = board.publish(author, text, originRoom);
+        String keep = room;
+        int sent = 0;
+        for (String n : roomNames) {
+            if (joinedRooms.contains(roomKey(n)) && enterRoom(n)) {
+                say(message);
+                sent++;
+            }
+        }
+        enterRoom(keep);
+        if (sent == 0) say(message);
+        else listener.onStatus("نُشر المنشور في " + sent + " غرفة", true);
+    }
+
     /** Queues a plain-text post to the room this bot has actually joined. */
     void publishText(final String text) {
         if (text == null || text.trim().isEmpty() || worker.isShutdown()) return;
         worker.execute(new Runnable() { @Override public void run() {
             if (!stopped && roomJoined && socket != null) {
-                String keep = room;
-                for (String n : roomNames) {
-                    if (joinedRooms.contains(roomKey(n)) && enterRoom(n)) say(text.trim());
-                }
-                enterRoom(keep);
+                broadcastPost(user, text.trim(), "");
             } else {
                 listener.onStatus("لم يُرسل المنشور: البوت ليس داخل الغرفة حالياً", false);
             }
@@ -729,7 +775,7 @@ final class TalkinClient {
             if (!access.isVip(from)) {
                 reply("عذراً، النشر متاح لأعضاء VIP فقط.");
             } else if (!incoming.equals("نشر") && !incoming.equals("!نشر")) {
-                say(board.publish(from, incoming));
+                broadcastPost(from, incoming, room);
                 listener.onStatus("استلم البوت نص النشر من " + from
                         + " ووضعه للإرسال في الغرفة.", true);
             } else {
@@ -749,7 +795,7 @@ final class TalkinClient {
             return;
         }
 
-        String postReply = board.handle(from, incoming, access.canManageRoom(from));
+        String postReply = board.handle(from, incoming, access.canManageRoom(from), room);
         if (postReply != null) {
             reply(postReply);
             return;
@@ -877,7 +923,10 @@ final class TalkinClient {
                 String problem = roomProblem(type);
                 boolean known = enterRoom(e.text(13));
                 if (problem != null) {
-                    if (known) joinedRooms.remove(roomKey(room));
+                    if (known) {
+                        joinedRooms.remove(roomKey(room));
+                        failedRooms.add(roomKey(room)); // wrong password, full, not allowed: do not keep retrying
+                    }
                     roomJoined = !joinedRooms.isEmpty();
                     listener.onStatus(problem + (known && roomNames.size() > 1 ? " (" + room + ")" : ""), false);
                 } else if (known && (type.equals("you_joined") || type.equals("you_rejoined"))) {
